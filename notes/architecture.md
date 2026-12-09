@@ -1,0 +1,296 @@
+# Mini Coding Agent: Architecture (draft)
+
+Source spec: `todo.pdf` (Live2.ai take-home). Language: Python.
+Status: design only. Decisions recorded 2026-12-09 (see Section 5).
+
+## Decision summary
+
+| # | Topic | Choice |
+|---|---|---|
+| 1 | Interface | **A**: CLI only |
+| 2 | Model | **D**: provider-agnostic `llm_client` |
+| 3 | Loop | **A**: hand-written tool-calling loop |
+| 4 | Planning | **A**: separate read-only plan phase, then edit phase |
+| 5 | Edits | **A + B**: `edit_file` for changes, `write_file` only for new files |
+| 6 | Commands | **A**: allowlist only |
+| 7 | Test command detection | **OPEN**: decide when building `repo_inspector` |
+| 8 | Dirty tree | **A**: refuse to start if any uncommitted or untracked changes; agent never stashes |
+| 9 | Ambiguous tasks | **C**: ask in terminal; `--non-interactive` → state assumption and continue |
+| 10 | Budgets | **OPEN**: decide when building `agent_loop` |
+| 11 | Logs | **B**: JSONL events + readable text view |
+| 12 | Pre-existing vs new failures | **OPEN**: decide from real failures when building `verifier` |
+
+---
+
+## 1. What the agent does in one sentence
+
+Given `repo_path` and a `task`, it inspects the repo, writes a plan, edits files
+through a small set of tools, runs tests, repairs a bounded number of times, then
+prints a summary that is backed by real command output.
+
+---
+
+## 2. Modules
+
+```
+mini_agent/
+  cli.py            entry point
+  config.py         settings and limits
+  workspace.py      safety boundary (paths + git state)
+  repo_inspector.py first look at the repo
+  tools.py          tool schemas and implementations
+  command_runner.py runs subprocesses safely
+  llm_client.py     talks to the model API
+  agent_loop.py     orchestrates the phases
+  verifier.py       baseline vs after-change test comparison
+  run_log.py        readable execution log
+  reporter.py       final summary
+```
+
+| Module | Role | Owns | Does NOT do |
+|---|---|---|---|
+| `cli.py` | Parse `repo_path`, `task`, optional flags (`--test-cmd`, `--max-steps`, `--yes`). Start the run. | Argument validation | Any agent logic |
+| `config.py` | Read model name, API key (from env / `.env`), limits (max tool calls, max repair attempts, command timeout, output truncation size). | One `Config` object | Never prints the key |
+| `workspace.py` | The safety boundary. Resolves every path against the repo root and rejects anything outside (incl. `..` and symlink escapes). Checks `git status` at start and **refuses to run** if anything is modified or untracked, telling the user to commit or stash. | `resolve_path()`, `require_clean_tree()` | File I/O itself; never stashes |
+| `repo_inspector.py` | Builds a `RepoContext`: file tree (ignoring `.git`, `node_modules`, `.venv`…), README, repo instruction files (`AGENTS.md`, `CONTRIBUTING.md`, etc.), detected language, candidate test command. | `inspect(repo) -> RepoContext` | Deciding what to change |
+| `tools.py` | The tools the model can call: `list_files`, `search`, `read_file`, `edit_file` (exact unique-match replace in an existing file), `write_file` (new files only; refuses if the file exists), `run_command` (allowlisted only). Each has a JSON schema for the model and a Python function. Every call goes through `workspace.py`. Returns a uniform `ToolResult(ok, output, error)`. | Tool registry | Looping, retries |
+| `command_runner.py` | Runs one command: no `shell=True`, cwd = repo, timeout, captures exit code + stdout + stderr, truncates long output. Rejects any command not on the allowlist (detected/configured test + check commands). | `run(cmd) -> CommandResult` | Interpreting test results |
+| `llm_client.py` | Thin wrapper: send messages + tool schemas, get back text and/or tool calls. Hides provider format differences. Counts tokens for cost reporting. | One `chat()` function | Business logic |
+| `agent_loop.py` | Runs the phases in order (Section 3). Enforces the step budget. Feeds tool results back to the model. | Phase state machine | Tool internals |
+| `verifier.py` | Runs the test command **before** any edit (baseline) and **after** each edit round. Compares: which failures are pre-existing vs newly introduced. | `Baseline`, `compare(before, after)` | Fixing code |
+| `run_log.py` | Records every step as one JSON event: phase, tool name, args, result (truncated), timing. Writes `logs/<timestamp>.jsonl` (source of truth) and renders a readable view to console and `logs/<timestamp>.log`. Logs live in the agent folder, never in the target repo. Redacts anything that looks like a secret. | The event list | Formatting the final summary |
+| `reporter.py` | Builds the final summary **from recorded evidence** (log events, `git diff`, verifier results), not from the model's own claims. | `build_report()` | Running anything new |
+
+Key design principle: the model proposes, the code verifies. Success, files
+changed and test results in the report come from captured data, never from
+model text alone. This maps directly to the spec's "report success only when
+supported by actual output".
+
+---
+
+## 3. Data flow during one run
+
+```
+cli ──► config ──► workspace.require_clean_tree()
+                        │  dirty or untracked? → exit: "commit or stash first"
+                        ▼
+              repo_inspector.inspect() ──► RepoContext
+                        │
+                        ▼
+              verifier.baseline()  ── runs test cmd once, stores BaselineResult
+                        │
+                        ▼
+ ┌──────────── agent_loop ────────────────────────────────────────┐
+ │ Phase 1 EXPLORE+PLAN                                            │
+ │   model gets: task + RepoContext + baseline summary             │
+ │   tools allowed: list_files, search, read_file (read-only)      │
+ │   output: Plan {files_to_change, steps, assumptions, questions} │
+ │   questions? interactive → ask in terminal, add answer to plan  │
+ │              --non-interactive → log as assumption, continue    │
+ │                                                                 │
+ │ Phase 2 EDIT                                                    │
+ │   tools allowed: read + edit/write                              │
+ │   every write → workspace check (inside repo, not protected)    │
+ │                                                                 │
+ │ Phase 3 VERIFY                                                  │
+ │   verifier.compare(baseline, run_tests())                       │
+ │     new failures? ──yes──► Phase 4 REPAIR (attempt n ≤ MAX) ─┐  │
+ │           │no                                                │  │
+ │           ▼                                          back to VERIFY
+ │        done                                                     │
+ └─────────────────────────────────────────────────────────────────┘
+                        │
+                        ▼
+              reporter.build_report(log, git diff, verifier results)
+                        │
+                        ▼
+              print summary + save log + save diff/patch
+```
+
+Every arrow inside the loop also writes an event to `run_log`.
+
+Stop conditions (any one ends the loop):
+- tests show no new failures → success
+- repair attempts reach the limit → stop, report as unresolved
+- total tool calls reach the limit → stop, report as incomplete
+- model says it cannot proceed / needs info → stop, report question
+- unrecoverable error (API down, repo not a git repo) → stop with clear message
+
+---
+
+## 4. Main data objects
+
+| Object | Fields (approx.) | Produced by → used by |
+|---|---|---|
+| `RepoContext` | root, tree, language, test_command, readme_text, instruction_files | inspector → loop, verifier |
+| `GitSnapshot` | branch, head_commit (tree is clean by rule) | workspace → reporter (diff base) |
+| `ToolResult` | ok, output, error, truncated | tools → loop, log |
+| `CommandResult` | cmd, exit_code, stdout, stderr, duration, timed_out | runner → verifier, log |
+| `TestOutcome` | passed, failing_test_names, raw_output | verifier → loop, reporter |
+| `Plan` | summary, files, steps, assumptions, open_questions | model (phase 1) → log, reporter |
+| `RunReport` | files_changed, diff, commands_run, final_status, assumptions, limitations | reporter → console / file |
+
+---
+
+## 5. Decisions (options + tradeoffs, kept for the review)
+
+Chosen options are in the summary table at the top. Open ones: 7, 10, 12.
+
+### Decision 1: Interface: CLI only, FastAPI, or Flask?
+
+Facts from the spec: "A command-line interface is sufficient. A graphical
+interface is optional and will not earn additional credit by itself." Hosted
+service is listed as out of scope.
+
+| Option | Pros | Cons |
+|---|---|---|
+| **A. CLI only (argparse)** | Zero extra deps; matches spec; easiest to demo and to change live in the review; log prints straight to terminal | No UI to show off |
+| **B. CLI + FastAPI wrapper later** | Async-friendly, auto OpenAPI docs; could stream the log | Adds a server, request lifecycle, concurrency and auth questions; an HTTP endpoint that runs commands on your machine is a new safety surface; no grading credit |
+| **C. CLI + Flask wrapper later** | Simpler than FastAPI for a single page | Same cons as B; sync model makes streaming the log clumsier |
+
+Assessment (facts, not a pick): none of the 6 grading areas reward a web layer,
+and it adds attack surface to a tool that runs shell commands. If you want one,
+the module layout above lets you add it later as a thin layer over
+`agent_loop.run()` without touching anything else.
+
+### Decision 2: Model provider
+
+| Option | Pros | Cons |
+|---|---|---|
+| **A. Anthropic Claude (API)** | Strong at code edits and tool use; native tool calling | Paid; need key |
+| **B. OpenAI (API)** | Also strong tool calling; widely known | Paid; need key |
+| **C. Local model via Ollama** | Free, private | Weaker tool calling; slower; less reliable edits → hurts the 20% "code changes" score |
+| **D. Provider-agnostic via `llm_client`** | Swap by config | Slightly more code to normalise message formats |
+
+Expected cost per run with a hosted model is small (tens of thousands of tokens),
+but should be measured and written in the README as the spec asks.
+
+### Decision 3: Agent loop: own loop, SDK helper, or framework?
+
+| Option | Pros | Cons |
+|---|---|---|
+| **A. Hand-written tool-calling loop** | Fully explainable in the review; you control budgets, phases, logging | More code (~100–150 lines) |
+| **B. Provider SDK's tool-runner helper** | Less code | Less control over phases/budgets/logging; harder to explain internals |
+| **C. Framework (LangGraph, LangChain, etc.)** | Built-in graph/state | Heavy dependency, more magic; spec stresses "you designed and built" and explaining the loop |
+
+### Decision 4: Planning: separate phase or one loop?
+
+| Option | Pros | Cons |
+|---|---|---|
+| **A. Separate plan phase with read-only tools, then edit phase** | Guarantees "plan before editing"; plan is clearly visible in log | Two prompts; plan may need updating mid-edit |
+| **B. Single loop, system prompt says "plan first"** | Simpler | Model can skip or blur the plan; harder to prove in the log |
+
+### Decision 5: How the model edits files
+
+| Option | Pros | Cons |
+|---|---|---|
+| **A. `edit_file(path, old_text, new_text)`: exact unique match replace** | Small, focused diffs; fails loudly if text not found or not unique | Model must quote text exactly; occasional retries |
+| **B. `write_file(path, content)`: whole file** | Simple; good for new files | Easy to clobber unrelated code; big token cost |
+| **C. Apply unified diff patches** | Compact | Models often produce malformed patches; harder to debug |
+| **A + B (B only for new files)** | Focused edits plus file creation | Two tools to explain |
+
+### Decision 6: Which commands may run?
+
+| Option | Pros | Cons |
+|---|---|---|
+| **A. Fixed allowlist (only the detected/configured test + lint commands)** | Safest; easy to defend in review | Model can't run ad-hoc useful commands |
+| **B. Model proposes any command; denylist blocks dangerous ones (`rm`, `git push`, `curl`, `sudo`…)** | Flexible | Denylists are always incomplete |
+| **C. Model proposes; human approves each command (skip with `--yes`)** | Safe and flexible | Interactive; slower; not great for a recorded run |
+
+### Decision 7: How to find the test command
+
+| Option | Pros | Cons |
+|---|---|---|
+| **A. Heuristics** (pyproject/pytest.ini → `pytest`; package.json `scripts.test` → `npm test`; Makefile `test` target…) | Deterministic, explainable | Misses unusual setups |
+| **B. Ask the model after it reads README** | Handles odd repos | Non-deterministic; may invent commands |
+| **C. `--test-cmd` flag overrides; else A; else B** | Covers all cases | More branches |
+
+### Decision 8: Pre-existing uncommitted changes in the target repo
+
+| Option | Pros | Cons |
+|---|---|---|
+| **A. Refuse to start if the tree is dirty** | Simplest guarantee | Annoying for real use |
+| **B. Allow start, but block edits to already-dirty files** | Preserves user work; still usable | Can block a legit task touching that file |
+| **C. Work on a new git branch / worktree** | Clean separation; easy diff | More git operations; must not lose user's uncommitted changes when switching |
+
+(Stashing user changes is excluded: it risks losing them.)
+
+### Decision 9: Ambiguous tasks
+
+| Option | Pros | Cons |
+|---|---|---|
+| **A. Ask the user in the terminal, then continue** | Matches "ask for clarification" | Blocks non-interactive runs |
+| **B. State the assumption in the plan and continue** | Never blocks | May build the wrong thing |
+| **C. A by default, B when `--non-interactive`** | Both behaviours | One more flag |
+
+### Decision 10: Budgets
+
+Need values for: max total tool calls (e.g. 30–50), max repair attempts (e.g. 2–3),
+command timeout (e.g. 60–120s), max chars of tool output sent back to the model
+(e.g. 8–12k). Lower = cheaper and safer; higher = more tasks succeed.
+
+### Decision 11: Log format
+
+| Option | Pros | Cons |
+|---|---|---|
+| **A. Plain readable text** | What reviewers read | Hard to process |
+| **B. JSONL events + rendered text view** | Machine-readable and human-readable; report can be built from JSONL | Slightly more code |
+
+### Decision 12: Distinguishing pre-existing vs new test failures
+
+| Option | Pros | Cons |
+|---|---|---|
+| **A. Compare exit code only** | Trivial | Can't tell old failures from new |
+| **B. Parse failing test IDs from output (e.g. pytest `FAILED x::y`), compare sets with baseline** | Meets spec's "distinguish failures" | Parser per test runner |
+| **C. B with fallback to A for unknown runners** | Robust | Two paths |
+
+---
+
+## 6. Safety checklist (maps to spec section 5)
+
+| Spec requirement | Where enforced |
+|---|---|
+| Only inside the repo | `workspace.resolve_path()` on every tool call |
+| No destructive / unrelated commands | `command_runner` policy (Decision 6), no shell |
+| Bounded loop | `agent_loop` budgets (Decision 10) |
+| Preserve existing changes | `workspace.require_clean_tree()`: refuse to start on a dirty tree (Decision 8) |
+| No secrets in logs/code | `config` reads env only; `run_log` redaction; `.env` and `logs/` in `.gitignore` |
+| No false success claims | `reporter` uses `CommandResult` data, not model text |
+
+---
+
+## 7. Submission layout (spec section 7)
+
+```
+mini-agent/
+  mini_agent/          agent source
+  README.md            setup, config, example command, cost note
+  notes/architecture.md
+  submission/
+    sample_run.log
+    starter_repo.patch git diff of the target repo (kept separate)
+    limitation.md      one failure + how to improve
+```
+
+---
+
+## 8. Consequences of the choices (to remember while building)
+
+- **Decision 8:** after a run, the target repo has the agent's changes, so a second run refuses until you commit or reset them. Test runs can create files (`__pycache__`, `.pytest_cache`); if the target repo doesn't gitignore them, they show up as untracked in the diff.
+- **Decision 2:** still need to pick which provider gets implemented first behind `llm_client`.
+- **Decision 6:** the allowlist depends on Decision 7 (test command), so 7 must be settled before `command_runner` is finished.
+- **Decision 9:** the sample run for submission needs either a task that isn't ambiguous or `--non-interactive`.
+
+## 9. Suggested build order (one module at a time)
+
+1. `config` + `cli` (skeleton that parses args)
+2. `workspace` (path guard + git snapshot) with tests
+3. `command_runner`
+4. `tools`
+5. `repo_inspector`
+6. `llm_client`
+7. `run_log`
+8. `agent_loop` (explore/plan → edit)
+9. `verifier` + repair loop
+10. `reporter`
+11. README, sample run, patch, limitation note
