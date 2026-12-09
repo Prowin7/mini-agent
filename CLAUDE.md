@@ -4,4 +4,5 @@
 - Keep code simple and readable.
 - Update notes/progress.md after each step.
 - Never put API keys in code or logs.
-- Explain short, simple and on point. No long paragraphs, but don't skip anything important.
+- Keep replies short: 3-5 bullets max, one line each. No headings or recaps.
+- Choices: list each as one line "Option A / B, my pick, why". Details only if I ask.
