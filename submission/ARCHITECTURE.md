@@ -9,7 +9,8 @@ output, never from what the model says it did.
 ```
 cli ─► config (.env) ─► workspace: clean-tree check ─► create model client
     ─► workspace: new branch agent/<slug> ─► repo_inspector: files, docs, language, test command
-    ─► agent_loop
+    ─► skills: read the agent's own skill folder
+    ─► agent_loop   (before every model call: clear old tool results; summarize if too big)
          PLAN     read-only tools + submit_plan  (questions asked, or recorded as assumptions)
          settle the test command (detected / model picks from list / model suggests + user approves)
          BASELINE run tests once before any edit
@@ -34,9 +35,35 @@ Stops on: all tests pass, repairs used up, 30 tool calls used, model refusal, or
 | `write_file` | edit | New files only |
 | `run_command` | edit | Only allowlisted commands, exact match |
 | `submit_plan` | plan | Ends planning: summary, steps, files, test command, assumptions, questions |
+| `load_skill` | plan, edit | Returns one skill's how-to text; offered only when skills exist |
 
 Tool errors (bad path, no match, command not allowed) go back to the model as results; they never
 crash the run. Output to the model is cut to 10k characters (head + tail); logs keep everything.
+
+## Keeping the history small
+
+Two steps in `context.py` and `agent_loop.py`, both before each model call:
+
+1. **Clear old tool results.** On a copy of the history, tool results older than the last 6
+   (`keep_recent_tool_results`) and longer than 200 characters become a one-line placeholder that
+   tells the model to call the tool again. `submit_plan` (carries the edit instructions) and
+   `load_skill` results are never cleared. The loop's own history stays full.
+2. **Summarize when still too big.** If the last reply used more than 50k input tokens
+   (`summarize_at_input_tokens`; a characters/4 estimate when the provider gives no count), the model
+   writes a short summary with no tools, and the whole history is replaced by one message: task, repo
+   context, skill list, the model's summary (labelled "not checked"), facts the agent tracked itself
+   (plan, answers, edited files, loaded skills, baseline and last test comparison, repair attempt),
+   and the next step for the current phase. At most 3 summaries per run (`max_summaries`). The
+   history is replaced whole, never cut partway, so a tool call is never split from its result.
+   A failed summary call ends the run as `error`. The log keeps every reply and the summary message.
+
+## Skills
+
+Short how-to notes in `mini_agent/skills/<name>/SKILL.md`, each with a `name` (same as the folder)
+and a one-line `description` in a `---` header. The first message lists every skill's name and
+description; the model opens one with `load_skill` when it fits. Bad skill files are skipped and
+logged at setup. Skills come only from the agent's own folder, never the target repo, so repo text
+cannot become instructions. Starter skills: `fix-failing-pytest`, `minimal-diff`.
 
 ## Safety boundaries
 
@@ -48,7 +75,9 @@ crash the run. Output to the model is cut to 10k characters (head + tail); logs 
 - **User work:** refuses to start on uncommitted or untracked changes; never stashes; works on its
   own branch; commits only there.
 - **Secrets:** the key comes from the environment only; logs, report and patch are redacted.
-- **Bounded:** 30 tool calls, 3 repair attempts, timeouts on commands and model requests.
+- **Bounded:** 30 tool calls, 3 repair attempts, 3 history summaries, timeouts on commands and
+  model requests.
+- **Instructions:** skills are read only from the agent's own folder.
 
 ## Old vs new test failures
 
@@ -61,7 +90,7 @@ relates to the task, and otherwise to make no edits and say why. A round without
 
 ## Model and framework choice
 
-- **Hand-written loop, no framework:** `agent_loop.py` is about 500 lines, every step is visible and
+- **Hand-written loop, no framework:** `agent_loop.py` is about 650 lines, every step is visible and
   testable, and the safety checks sit in plain code rather than framework callbacks.
 - **Gemini through the official SDK** behind `llm_client.create_client()`. The loop sees only
   neutral types (`Message`, `ToolCall`, `ChatResponse`), so adding Anthropic or OpenAI means one
@@ -81,7 +110,9 @@ relates to the task, and otherwise to make no edits and say why. A round without
 | `tools.py` | The tools above; never raises |
 | `command_runner.py` | Allowlisted command execution |
 | `llm_client.py` | Provider-neutral client, Gemini implementation, timeout and retries |
-| `agent_loop.py` | Setup and the phases above |
+| `agent_loop.py` | Setup, the phases above, summarizing a history that got too big |
+| `context.py` | Clearing old tool results, summary request, token estimate |
+| `skills.py` | Reads and checks skill folders, formats the skill list |
 | `verifier.py` | Baseline, failure parsing, comparison |
 | `reporter.py` | Evidence-only report with an "Unresolved issues" section |
 | `run_log.py` | Redacted JSONL events and a readable log |

@@ -20,6 +20,9 @@ Status: design only. Decisions recorded 2026-12-09 (see Section 5).
 | 10 | Budgets | 30 tool calls, 3 repair attempts, 120s command timeout, 10,000 chars of output to the model (in `config.py`) |
 | 11 | Logs | **B**: JSONL events + readable text view |
 | 12 | Pre-existing vs new failures | Baseline run before edits; compare pytest `FAILED`/`ERROR` names from the short summary; no readable names → exit code only (any failure counts as new). Success = all tests pass (`done`). Any remaining failure, old or new, gets a repair; the prompt says fix old failures only if related to the task, else make no edits and say why. A repair round with no edits ends repairs. Repairs used up: only old failures left → `old_failures_remain`, else `tests_failing` (both exit 3). |
+| 13 | Clearing old tool results | On a copy before each model call: results older than the last 6 (`Config.keep_recent_tool_results`) and over 200 chars become a placeholder; `submit_plan` and `load_skill` never cleared |
+| 14 | Summarizing a too-big history | **A/A/A**: trigger on last reply's `input_tokens` > 50k (chars/4 estimate if 0); model summary + agent-tracked facts; whole history replaced by one user message; max 3 per run (Config fields only) |
+| 15 | Skills | **A/A/yes/A**: agent's own `mini_agent/skills/<name>/SKILL.md` only (header `name` + `description`); start message lists name + description; read-only `load_skill` in every phase, counted in the budget; after a summary, loaded skill names listed as facts |
 
 ---
 
@@ -44,6 +47,8 @@ mini_agent/
   llm_client.py     talks to the model API
   models.py         data objects shared between modules (no logic)
   agent_loop.py     orchestrates the phases
+  context.py        keeps the history sent to the model small
+  skills.py         reads skill folders (skills/<name>/SKILL.md)
   verifier.py       baseline vs after-change test comparison
   run_log.py        readable execution log
   reporter.py       final summary
@@ -300,6 +305,35 @@ command timeout (e.g. 60–120s), max chars of tool output sent back to the mode
 | **A. Compare exit code only** | Trivial | Can't tell old failures from new |
 | **B. Parse failing test IDs from output (e.g. pytest `FAILED x::y`), compare sets with baseline** | Meets spec's "distinguish failures" | Parser per test runner |
 | **C. B with fallback to A for unknown runners** | Robust | Two paths |
+
+### Decision 13: Clearing old tool results
+
+| Option | Pros | Cons |
+|---|---|---|
+| **A. Keep the last N results, clear older ones over a size cutoff (chosen: N=6, 200 chars)** | Recent work stays intact; short results still show what happened | Model may re-read a file |
+| B. Clear everything from earlier phases | Simpler rule | Drops context the model still uses |
+
+Done on a copy, so `self.messages` and logs keep everything.
+
+### Decision 14: Summarizing a history that got too big
+
+| Question | Chosen | Alternative |
+|---|---|---|
+| Trigger | **A**: provider's `input_tokens` of the last reply > 50k; chars/4 estimate when 0 | B: character count only |
+| Summary content | **A**: model summary (labelled not checked) + facts the agent tracked | B: model text only (unverified) |
+| New history | **A**: one user message replacing everything | B: summary + last few messages (risks splitting tool call/result pairs and Gemini thought signatures) |
+| Limit | max 3 summaries per run | unlimited (could loop) |
+
+Not yet confirmed against the real Gemini API: the summary request is a user message straight after tool results.
+
+### Decision 15: Skills
+
+| Question | Chosen | Alternative |
+|---|---|---|
+| Location | **A**: agent's own `mini_agent/skills/` only | B: also the target repo (prompt-injection path) |
+| Format | **A**: folder per skill with `SKILL.md`, `---` header with `name` (= folder) and one-line `description` | B: names only |
+| Tool | `load_skill(name)`: read-only, every phase, counts toward the tool budget; offered only when skills exist | separate budget |
+| After a summary | **A**: skill list repeated; loaded skill names listed as facts | B: paste full skill text into the summary |
 
 ---
 
