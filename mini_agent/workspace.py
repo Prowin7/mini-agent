@@ -95,6 +95,20 @@ class Workspace:
             raise WorkspaceError(build_dirty_message(dirty_paths))
         return GitSnapshot(branch=branch, head_commit=head_commit)
 
+    def list_repo_files(self):
+        """Repo-relative paths of tracked and untracked files, skipping gitignored and secret files."""
+        output = self.run_git(["ls-files", "--cached", "--others", "--exclude-standard", "-z"])
+        files = []
+        for relative_path in output.split("\0"):
+            if not relative_path:
+                continue
+            if is_secret_file(Path(relative_path).name):
+                continue
+            if not (self.root / relative_path).is_file():
+                continue  # deleted files and submodule folders
+            files.append(relative_path)
+        return sorted(files)
+
     def create_agent_branch(self, task):
         """Create and switch to agent/<slug> from the current branch. Refuse if it already exists.
 

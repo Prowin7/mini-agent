@@ -25,3 +25,22 @@ class CommandResult:
     duration_seconds: float
     timed_out: bool
     error: str = ""  # set when the command could not start (e.g. not installed)
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    """What the model is told about one tool. Produced by tools, sent by llm_client."""
+
+    name: str
+    description: str
+    parameters: dict  # JSON schema for the tool's arguments
+
+
+@dataclass(frozen=True)
+class ToolResult:
+    """Outcome of one tool call. Produced by tools, sent back to the model and logged."""
+
+    ok: bool
+    output: str  # what the model sees (already truncated)
+    truncated: bool = False
+    command_result: CommandResult | None = None  # full evidence, set only by run_command
