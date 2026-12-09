@@ -84,3 +84,11 @@
 - Choices: redact configured key + key patterns; short on screen, full in files; full command output in JSONL.
 - Added `mini_agent/run_log.py` + tests; 133 tests passing.
 - Next: `agent_loop` (explore/plan → edit), which also wires the command-confirmation prompt and clarification questions.
+
+### Step 8: agent_loop (done, awaiting review)
+- `mini_agent/agent_loop.py`: `run_agent()` (setup → loop → commit) and `AgentLoop` (plan → questions → test command → edit → test → repair ≤3).
+- `submit_plan` is a loop-control tool defined in `agent_loop`, offered only while planning; not counted in the 30-call budget.
+- `cli` now calls `run_agent`; exit 3 when refused or not `done`. CLI tests use a fake `run_agent`.
+- Added `RunResult` to `models.py`. 22 new tests (fake model, real temp git repos); 155 passing.
+- Picks made without asking (for review): commit even when tests fail; pass = exit code 0 until `verifier`; text-only plan accepted as the plan.
+- Next: `verifier` (Decision 12: old vs new failures).
