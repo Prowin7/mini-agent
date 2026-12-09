@@ -8,6 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from mini_agent.command_runner import CommandNotAllowed, CommandRunner
+from mini_agent.context import clear_old_tool_results
 from mini_agent.llm_client import LLMError, assistant_message, create_client
 from mini_agent.models import Message, RunResult, ToolSpec
 from mini_agent.reporter import build_report
@@ -260,7 +261,7 @@ class AgentLoop:
 
         while True:
             try:
-                response = self.client.chat(SYSTEM_PROMPT, self.messages, specs)
+                response = self.client.chat(SYSTEM_PROMPT, clear_old_tool_results(self.messages), specs)
             except LLMError as error:
                 self.error = str(error)
                 self.log.event("error", phase, f"model call failed: {error}")

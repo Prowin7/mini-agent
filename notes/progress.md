@@ -123,3 +123,8 @@
 - Fixed: `Workspace.diff()` trimmed git output, corrupting the patch's last blank context line; now unstripped, with a test that `git apply --check` passes (fails on the old code). 203 tests.
 - Fixed `.env.example` (was anthropic/openai; now gemini + GEMINI_API_KEY).
 - Not covered: the real Live2.ai starter repo was not available; `target-repo.patch` is from `../sample-repo`.
+
+### Step 12: clear old tool results (done)
+- `mini_agent/context.py`: before each model call, a copy of the history has tool results older than the last 6 replaced with a short placeholder, if over 200 chars. `self.messages` stays full.
+- Never cleared: `load_skill` (no such tool yet; protected ahead of time) and `submit_plan` (its reply carries the edit instructions).
+- Wired into `AgentLoop.converse`. 6 new tests in `tests/test_context.py`; 209 passing.
