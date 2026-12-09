@@ -70,8 +70,9 @@ def test_non_interactive_flag(git_repo, valid_env, fake_run):
     assert fake_run[1][0]["interactive"] is False
 
 
-def test_run_not_done_exits_with_not_done(git_repo, valid_env, fake_run):
-    fake_run[0].status = "tests_failing"
+@pytest.mark.parametrize("status", ["tests_failing", "old_failures_remain", "unverified"])
+def test_run_not_done_exits_with_not_done(git_repo, valid_env, fake_run, status):
+    fake_run[0].status = status
     assert cli.main([str(git_repo), "fix the bug"]) == cli.EXIT_NOT_DONE
 
 

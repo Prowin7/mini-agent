@@ -27,6 +27,18 @@ if "return a + b" in source:
 print("FAILED test_add: add(2, 3) != 5")
 sys.exit(1)
 """
+NAMED_CHECK = f"{shlex.quote(sys.executable)} check_named.py"
+# Prints pytest-style failure names: test_old always fails; test_mult fails when add multiplies.
+NAMED_CHECK_SCRIPT = """import sys
+failures = ["test_calc.py::test_old"]
+if "a * b" in open("calc.py").read():
+    failures.append("test_calc.py::test_mult")
+print("=== short test summary info ===")
+for test_id in failures:
+    print("FAILED " + test_id + " - boom")
+print("=== failed ===")
+sys.exit(1)
+"""
 FIX = {"path": "calc.py", "old_text": "return a - b", "new_text": "return a + b"}
 WRONG_FIX = {"path": "calc.py", "old_text": "return a - b", "new_text": "return a * b"}
 
@@ -105,7 +117,11 @@ def last_text(request):
 def repo(tmp_path):
     return make_repo(
         tmp_path / "repo",
-        {"calc.py": "def add(a, b):\n    return a - b\n", "check.py": CHECK_SCRIPT},
+        {
+            "calc.py": "def add(a, b):\n    return a - b\n",
+            "check.py": CHECK_SCRIPT,
+            "check_named.py": NAMED_CHECK_SCRIPT,
+        },
     )
 
 
@@ -114,13 +130,12 @@ def make_loop(repo, tmp_path):
     """Build an AgentLoop on the test repo. Returns (loop, client, answers asked)."""
     logs = []
 
-    def build(replies, command_choice=DETECTED, interactive=False, answers=(), **config_overrides):
-        settings = {"allowed_commands": (CHECK,)}
+    def build(replies, command_choice=DETECTED, interactive=False, answers=(), test_command=CHECK, **config_overrides):
+        settings = {"allowed_commands": (CHECK, NAMED_CHECK)}
         settings.update(config_overrides)
         config = Config(provider="gemini", model="test-model", api_key=SECRET, **settings)
-        test_command = None
-        if command_choice == DETECTED:
-            test_command = CHECK
+        if command_choice != DETECTED:
+            test_command = None
         context = RepoContext(
             root=str(repo),
             language="python",
@@ -236,7 +251,9 @@ def test_failing_tests_are_sent_back_and_repaired(make_loop, repo):
 
 def test_repairs_stop_at_the_limit(make_loop):
     replies = [reply(plan()), reply(text="did nothing")]
-    for _ in range(3):
+    for attempt in range(3):
+        # An edit that doesn't fix anything, so each round counts as a real try.
+        replies.append(reply(call("write_file", path=f"note{attempt}.txt", content="x")))
         replies.append(reply(text="still nothing"))
     loop, client, _ = make_loop(replies)
     result = loop.run("fix add")
@@ -244,6 +261,65 @@ def test_repairs_stop_at_the_limit(make_loop):
     assert result.status == "tests_failing"
     assert result.repair_attempts == 3
     assert len(result.test_runs) == 4
+
+
+def test_baseline_runs_before_any_edit(make_loop):
+    loop, client, _ = make_loop([reply(plan()), reply(call("edit_file", **FIX)), reply(text="done")])
+    result = loop.run("fix add")
+    assert result.baseline.command_result.exit_code == 1  # calc.py was still unedited
+    assert "FAILED test_add" in result.baseline.command_result.stdout
+    assert "Tests before your edits" in client.requests[1]["messages"][-1].text
+
+
+def test_old_failure_that_still_fails_is_sent_for_repair(make_loop):
+    replies = [
+        reply(plan()),
+        reply(call("edit_file", **FIX)),
+        reply(text="done"),
+        reply(text="test_old is unrelated to add; leaving it."),
+    ]
+    loop, client, _ = make_loop(replies, test_command=NAMED_CHECK)
+    result = loop.run("fix add")
+
+    repair_prompt = last_text(client.requests[3])
+    assert "failing before too: test_calc.py::test_old" in repair_prompt
+    assert "only if they are related to the task" in repair_prompt
+    # The model made no edits, so repairs stop at once instead of burning all attempts.
+    assert result.status == "old_failures_remain"
+    assert result.repair_attempts == 1
+    assert len(result.test_runs) == 1
+    assert result.model_summary == "test_old is unrelated to add; leaving it."
+
+
+def test_repair_prompt_separates_new_and_old_failures(make_loop):
+    replies = [
+        reply(plan()),
+        reply(call("edit_file", **WRONG_FIX)),
+        reply(text="done"),
+        reply(call("edit_file", path="calc.py", old_text="return a * b", new_text="return a + b")),
+        reply(text="fixed"),
+        reply(text="test_old is unrelated"),
+    ]
+    loop, client, _ = make_loop(replies, test_command=NAMED_CHECK)
+    result = loop.run("fix add")
+    assert result.status == "old_failures_remain"  # new failure fixed, old one left as unrelated
+    assert result.repair_attempts == 2
+    repair_prompt = last_text(client.requests[3])
+    assert "new failures: test_calc.py::test_mult" in repair_prompt
+    assert "failing before too: test_calc.py::test_old" in repair_prompt
+
+
+def test_giving_up_on_new_failure_stops_as_tests_failing(make_loop):
+    loop, client, _ = make_loop([
+        reply(plan()),
+        reply(call("edit_file", **WRONG_FIX)),
+        reply(text="done"),
+        reply(text="I can't fix this."),
+    ])
+    result = loop.run("fix add")
+    assert result.status == "tests_failing"
+    assert result.repair_attempts == 1
+    assert len(result.test_runs) == 1
 
 
 # --- budgets and stops ---

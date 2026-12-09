@@ -99,6 +99,29 @@ class ChatResponse:
 
 
 @dataclass(frozen=True)
+class TestOutcome:
+    """One run of the test command, read by verifier."""
+
+    __test__ = False  # not a pytest test class, despite the name
+
+    command_result: CommandResult
+    passed: bool  # exit code 0, not timed out, started fine
+    failures: tuple  # failing test ids, e.g. "test_calc.py::test_average"
+    names_known: bool  # True when failing test names could be read from the output
+
+
+@dataclass(frozen=True)
+class Comparison:
+    """Baseline vs after-edit tests. Produced by verifier."""
+
+    status: str  # "pass", "no_new_failures" or "new_failures"
+    new_failures: tuple  # failing now, not before
+    still_failing: tuple  # failing before and now
+    fixed: tuple  # failing before, passing now
+    names_known: bool  # False means only exit codes could be compared
+
+
+@dataclass(frozen=True)
 class RunResult:
     """What one agent run did. Produced by agent_loop, used by verifier and reporter.
 
@@ -106,11 +129,11 @@ class RunResult:
     model_summary is only the model's own claim and must not be reported as fact.
     """
 
-    status: str  # "done", "tests_failing", "unverified", "budget_exhausted", "refused" or "error"
+    status: str  # "done", "tests_failing", "old_failures_remain", "unverified", "budget_exhausted", "refused" or "error"
     plan: dict  # summary, steps, files_to_change, test_command, assumptions, questions
     test_command: str | None
     test_command_note: str  # how the test command was chosen, or why none ran
-    test_runs: tuple  # of CommandResult, in order
+    test_runs: tuple  # of CommandResult after edits, in order (the baseline is separate)
     repair_attempts: int
     tool_calls_used: int
     questions_and_answers: tuple  # of (question, answer); answer "" means not answered
@@ -120,3 +143,5 @@ class RunResult:
     commit: str | None = None
     jsonl_log: str = ""
     text_log: str = ""
+    baseline: TestOutcome | None = None  # tests before any edit
+    comparison: Comparison | None = None  # last after-edit run vs baseline

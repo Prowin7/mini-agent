@@ -4,18 +4,20 @@ The model proposes; this module decides what runs. Test results come from real c
 never from the model's own words.
 """
 
-from dataclasses import asdict, replace
+from dataclasses import replace
 
 from mini_agent.command_runner import CommandNotAllowed, CommandRunner
 from mini_agent.llm_client import LLMError, assistant_message, create_client
-from mini_agent.models import CommandResult, Message, RunResult, ToolSpec
+from mini_agent.models import Message, RunResult, ToolSpec
 from mini_agent.repo_inspector import DETECTED, PICK_FROM_LIST, format_repo_context, inspect_repo
-from mini_agent.run_log import DEFAULT_LOGS_DIR, RunLog, format_command_body
+from mini_agent.run_log import DEFAULT_LOGS_DIR, RunLog
 from mini_agent.tools import Tools, format_command_output, truncate_middle
+from mini_agent.verifier import NO_NEW_FAILURES, PASS, Verifier, compare, describe_comparison, describe_outcome
 from mini_agent.workspace import Workspace
 
 SETUP = "setup"
 PLAN = "plan"
+BASELINE = "baseline"
 EDIT = "edit"
 REPAIR = "repair"
 VERIFY = "verify"
@@ -23,7 +25,8 @@ FINISH = "finish"
 
 # Final statuses.
 DONE = "done"  # tests ran and passed
-TESTS_FAILING = "tests_failing"  # repair attempts used up, tests still fail
+TESTS_FAILING = "tests_failing"  # repair attempts used up, new failures (or unreadable ones) remain
+OLD_FAILURES_REMAIN = "old_failures_remain"  # repair attempts used up, only tests that failed before still fail
 UNVERIFIED = "unverified"  # no test command could run
 BUDGET_EXHAUSTED = "budget_exhausted"
 REFUSED = "refused"
@@ -34,6 +37,7 @@ PHASE_ENDED = "phase_ended"  # the model replied without tool calls
 PLAN_SUBMITTED = "plan_submitted"
 
 STOPPING_OUTCOMES = [BUDGET_EXHAUSTED, REFUSED, ERROR]
+EDIT_TOOLS = ["edit_file", "write_file"]
 MAX_COMMIT_TITLE_CHARS = 60
 
 SYSTEM_PROMPT = """You are a careful coding agent working inside one git repository.
@@ -136,10 +140,14 @@ class AgentLoop:
 
         self.messages = []
         self.tool_calls_used = 0
+        self.edit_count = 0  # successful edit_file / write_file calls
         self.plan = {}
         self.plan_call = None
         self.test_command = None
         self.test_command_note = ""
+        self.verifier = Verifier(command_runner, log)
+        self.baseline = None
+        self.comparison = None
         self.test_runs = []
         self.repair_attempts = 0
         self.questions_and_answers = []
@@ -158,6 +166,8 @@ class AgentLoop:
 
         answers_text = self.handle_questions()
         self.choose_test_command()
+        if self.test_command:
+            self.baseline = self.verifier.run(self.test_command, BASELINE)  # before any edit
         edit_text = self.edit_instructions(answers_text)
         if self.plan_call is not None:
             self.messages.append(tool_message(self.plan_call, edit_text, is_error=False))
@@ -176,17 +186,32 @@ class AgentLoop:
                     return self.finish(BUDGET_EXHAUSTED)
                 return self.finish(UNVERIFIED)
 
-            result = self.run_tests()
+            after = self.verifier.run(self.test_command, VERIFY)
+            self.test_runs.append(after.command_result)
+            self.comparison = compare(self.baseline, after)
+            self.log.event("compare", VERIFY, describe_comparison(self.comparison), data={"status": self.comparison.status})
+
             if outcome == BUDGET_EXHAUSTED:
                 return self.finish(BUDGET_EXHAUSTED)  # tests still ran, so the report has real evidence
-            if tests_passed(result):
+            if self.comparison.status == PASS:
                 return self.finish(DONE)
+            # Any failure left gets a repair, old ones too: a test that still fails means the fix didn't work.
             if self.repair_attempts >= self.config.max_repair_attempts:
-                return self.finish(TESTS_FAILING)
+                return self.finish(self.failing_status())
 
             self.repair_attempts += 1
-            self.messages.append(Message(role="user", text=self.repair_message(result)))
+            self.messages.append(Message(role="user", text=self.repair_message(after)))
+            edits_before = self.edit_count
             outcome = self.converse(REPAIR)
+            if outcome == PHASE_ENDED and self.edit_count == edits_before:
+                # The model chose not to edit (e.g. the failures are unrelated); rerunning would give the same result.
+                self.log.info(REPAIR, "no edits in this repair round; stopping repairs")
+                return self.finish(self.failing_status())
+
+    def failing_status(self):
+        if self.comparison.status == NO_NEW_FAILURES:
+            return OLD_FAILURES_REMAIN
+        return TESTS_FAILING
 
     def converse(self, phase):
         """Talk to the model until it stops calling tools, submits a plan, or a limit is hit."""
@@ -228,6 +253,8 @@ class AgentLoop:
                     return BUDGET_EXHAUSTED
                 self.tool_calls_used += 1
                 result = self.tools.execute(call.name, call.arguments, plan_phase)
+                if result.ok and call.name in EDIT_TOOLS:
+                    self.edit_count += 1
                 self.log.tool_call(phase, call, result)
                 self.messages.append(tool_message(call, result.output, is_error=not result.ok))
 
@@ -317,37 +344,6 @@ class AgentLoop:
         except EOFError:
             return ""  # no terminal input available
 
-    # --- tests ---
-
-    def run_tests(self):
-        try:
-            result = self.command_runner.run(self.test_command)
-        except CommandNotAllowed as error:
-            result = CommandResult(
-                command=self.test_command,
-                exit_code=None,
-                stdout="",
-                stderr="",
-                duration_seconds=0.0,
-                timed_out=False,
-                error=str(error),
-            )
-        passed = tests_passed(result)
-        if passed:
-            summary = f"{self.test_command} -> passed"
-        else:
-            summary = f"{self.test_command} -> failed"
-        command_data = asdict(result)
-        self.log.event(
-            "test",
-            VERIFY,
-            summary,
-            body=format_command_body(command_data),
-            data={"command": command_data, "passed": passed},
-        )
-        self.test_runs.append(result)
-        return result
-
     # --- messages to the model ---
 
     def first_message(self, task):
@@ -391,6 +387,8 @@ class AgentLoop:
         lines.append("")
         lines.append("PHASE 2: EDIT.")
         lines.append("Make the planned changes with edit_file (existing files) and write_file (new files).")
+        if self.baseline is not None:
+            lines.append(f"Tests before your edits ({self.test_command}): {describe_outcome(self.baseline)}.")
         if self.test_command:
             lines.append(
                 f"You may run '{self.test_command}' with run_command to check your work. "
@@ -402,17 +400,27 @@ class AgentLoop:
         lines.append(f"Tool calls left: {self.tool_calls_left()}.")
         return "\n".join(lines)
 
-    def repair_message(self, result):
-        output = truncate_middle(format_command_output(result), self.config.max_output_chars)[0]
+    def repair_message(self, after):
+        output = truncate_middle(format_command_output(after.command_result), self.config.max_output_chars)[0]
         lines = [
-            f"The test command failed (repair attempt {self.repair_attempts} of {self.config.max_repair_attempts}).",
+            f"Tests still fail (repair attempt {self.repair_attempts} of {self.config.max_repair_attempts}).",
+            f"Compared with before your edits: {describe_comparison(self.comparison)}.",
             "",
             output,
             "",
             "Find the cause and fix it with the edit tools. Do not weaken or delete tests unless the task asks for it.",
-            "When done, reply with a short summary and no tool calls.",
-            f"Tool calls left: {self.tool_calls_left()}.",
         ]
+        if self.comparison.still_failing:
+            lines.append(
+                f"These tests failed before your edits too: {', '.join(self.comparison.still_failing)}. "
+                "Fix them only if they are related to the task. If they are unrelated, make no edits for them."
+            )
+            lines.append(
+                "If nothing you should fix is left, make no edits at all: reply without tool calls, "
+                "say which failures are unrelated to the task and why. The agent then stops repairing."
+            )
+        lines.append("When done, reply with a short summary and no tool calls.")
+        lines.append(f"Tool calls left: {self.tool_calls_left()}.")
         return "\n".join(lines)
 
     def tool_calls_left(self):
@@ -437,11 +445,9 @@ class AgentLoop:
             questions_and_answers=tuple(self.questions_and_answers),
             model_summary=self.model_summary,
             error=self.error,
+            baseline=self.baseline,
+            comparison=self.comparison,
         )
-
-
-def tests_passed(result):
-    return not result.error and not result.timed_out and result.exit_code == 0
 
 
 def tool_message(call, text, is_error):
