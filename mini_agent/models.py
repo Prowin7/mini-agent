@@ -152,3 +152,12 @@ class RunResult:
     report: str = ""  # final summary text, built by reporter from evidence
     report_path: str = ""
     patch_path: str = ""
+
+
+@dataclass(frozen=True)
+class Skill:
+    """A short how-to note the model can load. Produced by skills, served by tools."""
+
+    name: str
+    description: str  # one line, shown in the skill list
+    body: str

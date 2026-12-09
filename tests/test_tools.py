@@ -4,6 +4,7 @@ import sys
 import pytest
 
 from mini_agent.command_runner import CommandRunner
+from mini_agent.models import Skill
 from mini_agent.tools import Tools, truncate_middle
 from mini_agent.workspace import Workspace
 
@@ -237,3 +238,42 @@ def test_long_tool_output_is_truncated(repo):
     result = run(make_tools(repo, max_output_chars=200), "read_file", {"path": "big.py"})
     assert result.truncated
     assert len(result.output) < 300
+
+
+# --- skills ---
+
+SKILL = Skill(name="fix-it", description="How to fix it.", body="Step one.")
+
+
+def make_tools_with_skill(repo):
+    workspace = Workspace(repo)
+    runner = CommandRunner(repo, [PASSING_COMMAND], timeout_seconds=10)
+    return Tools(workspace, runner, 10_000, [SKILL])
+
+
+def test_load_skill_offered_in_both_phases_only_when_skills_exist(repo):
+    for plan_phase in (True, False):
+        names = []
+        for spec in make_tools_with_skill(repo).specs(plan_phase):
+            names.append(spec.name)
+        assert "load_skill" in names
+    for spec in make_tools(repo).specs(plan_phase=False):
+        assert spec.name != "load_skill"
+
+
+def test_load_skill_returns_the_body_in_plan_phase(repo):
+    result = run(make_tools_with_skill(repo), "load_skill", {"name": "fix-it"}, plan_phase=True)
+    assert result.ok
+    assert result.output == "Skill fix-it:\nStep one."
+
+
+def test_unknown_skill_lists_the_available_ones(repo):
+    result = run(make_tools_with_skill(repo), "load_skill", {"name": "nope"})
+    assert not result.ok
+    assert "No skill named 'nope'. Available: fix-it." in result.output
+
+
+def test_load_skill_without_skills_is_an_unknown_tool(repo):
+    result = run(make_tools(repo), "load_skill", {"name": "fix-it"})
+    assert not result.ok
+    assert "unknown tool" in result.output

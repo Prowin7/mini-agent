@@ -10,7 +10,7 @@ from mini_agent.command_runner import CommandNotAllowed
 from mini_agent.models import ToolResult, ToolSpec
 from mini_agent.workspace import WorkspaceError
 
-PLAN_PHASE_TOOLS = ["list_files", "search", "read_file"]
+PLAN_PHASE_TOOLS = ["list_files", "search", "read_file", "load_skill"]
 MAX_SEARCH_MATCHES = 200
 MAX_SEARCH_LINE_CHARS = 300
 MAX_SEARCH_FILE_BYTES = 1_000_000
@@ -102,6 +102,20 @@ TOOL_SPECS = [
 ]
 
 
+# Offered only when at least one skill loaded.
+LOAD_SKILL_SPEC = ToolSpec(
+    name="load_skill",
+    description="Read one skill (a short how-to note) from the skill list.",
+    parameters={
+        "type": "object",
+        "properties": {
+            "name": {"type": "string", "description": "Skill name, exactly as in the skill list."},
+        },
+        "required": ["name"],
+    },
+)
+
+
 def truncate_middle(text, max_chars):
     """Keep the start and end of long text. Returns (text, was_truncated)."""
     if len(text) <= max_chars:
@@ -141,7 +155,7 @@ def format_command_output(result):
 
 
 class Tools:
-    def __init__(self, workspace, command_runner, max_output_chars):
+    def __init__(self, workspace, command_runner, max_output_chars, skills=()):
         self.workspace = workspace
         self.command_runner = command_runner
         self.max_output_chars = max_output_chars
@@ -153,13 +167,21 @@ class Tools:
             "write_file": self.write_file,
             "run_command": self.run_command,
         }
+        self.skills = {}
+        for skill in skills:
+            self.skills[skill.name] = skill
+        if self.skills:
+            self.handlers["load_skill"] = self.load_skill
 
     def specs(self, plan_phase):
         """Tool specs to offer the model. The plan phase gets read-only tools only."""
+        all_specs = list(TOOL_SPECS)
+        if self.skills:
+            all_specs.append(LOAD_SKILL_SPEC)
         if not plan_phase:
-            return list(TOOL_SPECS)
+            return all_specs
         allowed_specs = []
-        for spec in TOOL_SPECS:
+        for spec in all_specs:
             if spec.name in PLAN_PHASE_TOOLS:
                 allowed_specs.append(spec)
         return allowed_specs
@@ -202,6 +224,12 @@ class Tools:
             if Path(relative_path).is_relative_to(folder_relative):
                 matching_files.append(relative_path)
         return matching_files
+
+    def load_skill(self, name):
+        if name not in self.skills:
+            available = ", ".join(sorted(self.skills))
+            raise ToolError(f"No skill named '{name}'. Available: {available}.")
+        return f"Skill {name}:\n{self.skills[name].body}"
 
     def list_files(self, path="."):
         files = self.files_under(path)
@@ -300,7 +328,7 @@ def check_arguments(name, arguments):
     if not isinstance(arguments, dict):
         return "arguments must be an object."
     spec = None
-    for candidate in TOOL_SPECS:
+    for candidate in TOOL_SPECS + [LOAD_SKILL_SPEC]:
         if candidate.name == name:
             spec = candidate
     allowed_names = spec.parameters["properties"]

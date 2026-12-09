@@ -14,6 +14,7 @@ from mini_agent.models import Message, RunResult, ToolSpec
 from mini_agent.reporter import build_report
 from mini_agent.repo_inspector import DETECTED, PICK_FROM_LIST, format_repo_context, inspect_repo
 from mini_agent.run_log import DEFAULT_LOGS_DIR, RunLog
+from mini_agent.skills import format_skill_list, load_skills
 from mini_agent.tools import Tools, format_command_output, truncate_middle
 from mini_agent.verifier import NO_NEW_FAILURES, PASS, Verifier, compare, describe_comparison, describe_outcome
 from mini_agent.workspace import Workspace, WorkspaceError
@@ -117,7 +118,11 @@ def run_agent(repo_path, task, config, interactive, client=None, ask=input, logs
         )
 
         command_runner = CommandRunner(workspace.root, config.allowed_commands, config.command_timeout_seconds)
-        tools = Tools(workspace, command_runner, config.max_output_chars)
+        skills, skill_problems = load_skills()
+        for problem in skill_problems:
+            log.info(SETUP, f"skill skipped: {problem}")
+        log.info(SETUP, f"{len(skills)} skills available")
+        tools = Tools(workspace, command_runner, config.max_output_chars, skills)
         loop = AgentLoop(config, client, tools, command_runner, context, log, interactive, ask)
         result = loop.run(task)
 
@@ -208,6 +213,7 @@ class AgentLoop:
         self.task = ""
         self.answers_text = ""
         self.edited_files = []
+        self.loaded_skills = []
         self.last_input_tokens = 0
         self.summaries_done = 0
 
@@ -321,6 +327,8 @@ class AgentLoop:
                     self.edit_count += 1
                     if call.arguments["path"] not in self.edited_files:
                         self.edited_files.append(call.arguments["path"])
+                if result.ok and call.name == "load_skill" and call.arguments["name"] not in self.loaded_skills:
+                    self.loaded_skills.append(call.arguments["name"])
                 self.log.tool_call(phase, call, result)
                 self.messages.append(tool_message(call, result.output, is_error=not result.ok))
 
@@ -370,6 +378,7 @@ class AgentLoop:
             "",
             format_repo_context(self.context, self.config.max_output_chars),
             "",
+            self.skill_list_text(),
             "The earlier conversation was replaced by this summary to save space.",
             "Earlier file contents are gone: read a file again before editing it.",
             "",
@@ -383,6 +392,8 @@ class AgentLoop:
         if self.answers_text:
             lines.append(self.answers_text)
         lines.append(f"- Files edited so far: {', '.join(self.edited_files) or 'none'}")
+        if self.loaded_skills:
+            lines.append(f"- Skills you loaded (load again if you still need them): {', '.join(self.loaded_skills)}")
         if self.baseline is not None:
             lines.append(f"- Tests before any edit ({self.test_command}): {describe_outcome(self.baseline)}")
         if self.comparison is not None:
@@ -486,6 +497,7 @@ class AgentLoop:
             "",
             format_repo_context(self.context, self.config.max_output_chars),
             "",
+            self.skill_list_text(),
             "PHASE 1: EXPLORE AND PLAN (read-only).",
             "Use list_files, search and read_file to find the code involved. Do not guess file contents.",
             "When you understand the change, call submit_plan once.",
@@ -494,6 +506,13 @@ class AgentLoop:
             f"Tool call budget for the whole run: {self.config.max_tool_calls}.",
         ]
         return "\n".join(lines)
+
+    def skill_list_text(self):
+        """The skill list plus a blank line, or "" when there are no skills."""
+        text = format_skill_list(list(self.tools.skills.values()))
+        if text:
+            return text + "\n"
+        return ""
 
     def test_command_hint(self):
         if self.context.command_choice == DETECTED:

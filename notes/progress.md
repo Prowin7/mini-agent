@@ -137,3 +137,10 @@
 - Simplified after review: `context.py` holds only `SUMMARY_REQUEST` and `estimate_tokens`; the loop has `history_too_big`, `summarize_history`, `resume_text` and a one-line next step per phase (`RESUME_INSTRUCTIONS`). Dropped the cap-reached log flag and the separate facts/instructions methods. Full history is gone from `loop.messages` after a summary; the log keeps every reply, tool call and the resume text.
 - Not verified against real Gemini: the summary request is a user message right after tool results.
 - 5 new tests; 215 passing.
+
+### Step 14: skills (done)
+- Decisions: skills live only in the agent's own `mini_agent/skills/<name>/SKILL.md` (never the target repo: prompt-injection risk); header `name` (must match folder) + one-line `description`; start message lists name + description; `load_skill(name)` is read-only, allowed in every phase, counts toward the tool budget; after a summary the skill list is repeated and loaded skill names are listed as facts.
+- `mini_agent/skills.py` (`load_skills` returns skills + reasons for skipped ones, logged at setup; `format_skill_list`), `Skill` in `models.py`, `LOAD_SKILL_SPEC` in `tools.py` (offered only when skills exist, so existing tool-list tests are unchanged).
+- Starter skills: `fix-failing-pytest`, `minimal-diff`. `load_skill` results were already never cleared (step 12).
+- 12 new tests; 227 passing.
+- Updated `submission/ARCHITECTURE.md` (history-size and skills sections, tool and module tables) and `notes/architecture.md` (Decisions 13-15, module list).

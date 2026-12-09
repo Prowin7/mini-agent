@@ -13,7 +13,7 @@ from mini_agent.command_runner import CommandRunner
 from mini_agent.config import Config
 from mini_agent.context import SUMMARY_REQUEST, cleared_text
 from mini_agent.llm_client import LLMError
-from mini_agent.models import ChatResponse, Message, RepoContext, ToolCall
+from mini_agent.models import ChatResponse, Message, RepoContext, Skill, ToolCall
 from mini_agent.repo_inspector import DETECTED, PICK_FROM_LIST, SUGGEST_AND_CONFIRM
 from mini_agent.run_log import RunLog
 from mini_agent.tools import Tools
@@ -132,7 +132,7 @@ def make_loop(repo, tmp_path):
     """Build an AgentLoop on the test repo. Returns (loop, client, answers asked)."""
     logs = []
 
-    def build(replies, command_choice=DETECTED, interactive=False, answers=(), test_command=CHECK, **config_overrides):
+    def build(replies, command_choice=DETECTED, interactive=False, answers=(), test_command=CHECK, skills=(), **config_overrides):
         settings = {"allowed_commands": (CHECK, NAMED_CHECK)}
         settings.update(config_overrides)
         config = Config(provider="gemini", model="test-model", api_key=SECRET, **settings)
@@ -150,7 +150,7 @@ def make_loop(repo, tmp_path):
         client = FakeClient(replies)
         workspace = Workspace(repo)
         runner = CommandRunner(workspace.root, config.allowed_commands, 30)
-        tools = Tools(workspace, runner, config.max_output_chars)
+        tools = Tools(workspace, runner, config.max_output_chars, skills)
         log = RunLog([SECRET], tmp_path / "logs", io.StringIO())
         logs.append(log)
         prompts = []
@@ -317,6 +317,45 @@ def test_history_size_is_estimated_when_the_provider_gives_no_count(make_loop):
     assert loop.history_too_big()
     loop.messages = [Message(role="user", text="x" * 400)]
     assert not loop.history_too_big()
+
+
+SKILL = Skill(name="fix-it", description="How to fix it.", body="Step one.")
+
+
+def load_skill_call(skill_name):
+    call_counter[0] += 1
+    return ToolCall(id=f"call-{call_counter[0]}", name="load_skill", arguments={"name": skill_name})
+
+
+def test_skill_list_is_shown_and_a_skill_can_be_loaded(make_loop):
+    loop, client, _ = make_loop([
+        reply(load_skill_call("fix-it")),
+        reply(plan()),
+        reply(call("edit_file", **FIX)),
+        reply(text="done"),
+    ], skills=[SKILL])
+    result = loop.run("fix add")
+
+    assert result.status == "done"
+    assert "- fix-it: How to fix it." in client.requests[0]["messages"][0].text
+    assert "load_skill" in client.requests[0]["tools"]
+    assert last_text(client.requests[1]) == "Skill fix-it:\nStep one."
+    assert loop.loaded_skills == ["fix-it"]
+
+
+def test_summary_keeps_the_skill_list_and_names_loaded_skills(make_loop):
+    loop, client, _ = make_loop([
+        big(reply(load_skill_call("fix-it"))),
+        reply(text="loaded fix-it"),  # the summary
+        reply(plan()),
+        reply(call("edit_file", **FIX)),
+        reply(text="done"),
+    ], skills=[SKILL], summarize_at_input_tokens=1000)
+    loop.run("fix add")
+
+    resume_text = client.requests[2]["messages"][0].text
+    assert "- fix-it: How to fix it." in resume_text
+    assert "Skills you loaded (load again if you still need them): fix-it" in resume_text
 
 
 def test_text_plan_without_submit_plan_still_moves_on(make_loop):
