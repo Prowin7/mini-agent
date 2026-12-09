@@ -79,3 +79,8 @@
 - Added `ToolCall`, `Message`, `ChatResponse` to `models.py`; `Message.raw` replays the provider reply unchanged (Gemini thought signatures).
 - Tests use a fake SDK client (no network): 16 new, 122 total passing. Not yet tried against the real Gemini API.
 - Next: `run_log`.
+
+### Step 7: run_log (done)
+- Choices: redact configured key + key patterns; short on screen, full in files; full command output in JSONL.
+- Added `mini_agent/run_log.py` + tests; 133 tests passing.
+- Next: `agent_loop` (explore/plan → edit), which also wires the command-confirmation prompt and clarification questions.
