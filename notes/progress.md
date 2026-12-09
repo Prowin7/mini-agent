@@ -62,3 +62,14 @@
 - Decision 7 revised: fixed `ALLOWED_COMMANDS` in `config.py` (`pytest`, `python -m pytest`, `python3 -m pytest`, `npm test`). Agent runs only these. `--test-cmd` flag dropped.
 - `repo_inspector` picks one from the list by heuristics; else the model picks from the list. No user confirmation needed.
 - 88 tests passing.
+
+### Step 5: repo_inspector (done)
+- Choices: `python -m pytest` first (fallback `python3 -m pytest`, then `pytest`); read README + AGENTS/CLAUDE/CONTRIBUTING; mixed repo → model picks; full file list capped at 10k.
+- Added `RepoContext` to `models.py`; `mini_agent/repo_inspector.py` + tests. 103 tests passing.
+- Next: `llm_client` (open: Gemini key var).
+
+### Change: confirm suggested commands for other languages
+- Python/JS: fixed list only. Other languages: model suggests a test command; user confirms in the terminal; then `CommandRunner.add_confirmed_command()` allows it for this run.
+- `RepoContext.command_choice`: `detected` / `pick_from_list` / `suggest_and_confirm`. Prompt + model suggestion get wired in `agent_loop`.
+- `--non-interactive`: suggested command is not run; report says unverified.
+- 106 tests passing.
