@@ -1,0 +1,40 @@
+diff --git a/calculator.py b/calculator.py
+index 56733b1..f703360 100644
+--- a/calculator.py
++++ b/calculator.py
+@@ -11,6 +11,8 @@ def multiply(a, b):
+ 
+ 
+ def divide(a, b):
++    if b == 0:
++        raise ValueError("Cannot divide by zero")
+     return a / b
+ 
+ 
+diff --git a/tests/test_calculator.py b/tests/test_calculator.py
+index b56054e..2332b10 100644
+--- a/tests/test_calculator.py
++++ b/tests/test_calculator.py
+@@ -1,3 +1,5 @@
++import pytest
++
+ import calculator
+ 
+ 
+@@ -17,6 +19,16 @@ def test_divide():
+     assert calculator.divide(10, 4) == 2.5
+ 
+ 
++def test_divide_by_zero():
++    with pytest.raises(ValueError, match="Cannot divide by zero"):
++        calculator.divide(10, 0)
++
++
++def test_divide_by_zero_float():
++    with pytest.raises(ValueError, match="Cannot divide by zero"):
++        calculator.divide(10, 0.0)
++
++
+ def test_power():
+     assert calculator.power(2, 3) == 8
+ 

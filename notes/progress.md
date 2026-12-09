@@ -117,3 +117,9 @@
 - Second run got Gemini `503 UNAVAILABLE` (high demand). Added retry: 503/429 retried twice, waiting 2s then 5s; each retry is logged.
 - Decision 8b changed: a run that changes nothing switches back to the starting branch and deletes the empty agent branch (`-d`; refuses if it has commits or uncommitted changes). Report says so.
 - 202 tests passing.
+
+### Step 11: submission docs
+- `README.md` (setup, config, run, output, cost, AI use), `submission/ARCHITECTURE.md`, `submission/LIMITATION.md`, `submission/sample-runs/` (2 real runs), `submission/target-repo.patch` (sample-repo, via git diff).
+- Fixed: `Workspace.diff()` trimmed git output, corrupting the patch's last blank context line; now unstripped, with a test that `git apply --check` passes (fails on the old code). 203 tests.
+- Fixed `.env.example` (was anthropic/openai; now gemini + GEMINI_API_KEY).
+- Not covered: the real Live2.ai starter repo was not available; `target-repo.patch` is from `../sample-repo`.
