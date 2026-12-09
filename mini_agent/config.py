@@ -29,6 +29,7 @@ MAX_REPAIR_ATTEMPTS = 3
 COMMAND_TIMEOUT_SECONDS = 120
 MODEL_TIMEOUT_SECONDS = 120  # one model request; a hung API call must not block the run forever
 MAX_OUTPUT_CHARS = 10_000
+KEEP_RECENT_TOOL_RESULTS = 6  # older large tool results are cleared before each model call
 
 # The only commands the agent may ever run (exact match, no extra arguments).
 ALLOWED_COMMANDS = (
@@ -49,6 +50,7 @@ class Config:
     command_timeout_seconds: int = COMMAND_TIMEOUT_SECONDS
     model_timeout_seconds: int = MODEL_TIMEOUT_SECONDS
     max_output_chars: int = MAX_OUTPUT_CHARS
+    keep_recent_tool_results: int = KEEP_RECENT_TOOL_RESULTS
     allowed_commands: tuple = ALLOWED_COMMANDS
 
 

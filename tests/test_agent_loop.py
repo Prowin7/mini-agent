@@ -10,6 +10,7 @@ from mini_agent import agent_loop
 from mini_agent.agent_loop import AgentLoop, run_agent
 from mini_agent.command_runner import CommandRunner
 from mini_agent.config import Config
+from mini_agent.context import cleared_text
 from mini_agent.llm_client import LLMError
 from mini_agent.models import ChatResponse, RepoContext, ToolCall
 from mini_agent.repo_inspector import DETECTED, PICK_FROM_LIST, SUGGEST_AND_CONFIRM
@@ -215,6 +216,39 @@ def test_plan_reply_carries_edit_instructions(make_loop):
     assert plan_result.role == "tool"
     assert plan_result.tool_name == "submit_plan"
     assert "PHASE 2: EDIT" in plan_result.text
+
+
+def test_old_large_tool_results_are_cleared_in_the_loop(make_loop):
+    loop, client, _ = make_loop([
+        reply(call("read_file", path="check_named.py")),  # over 200 chars: gets cleared
+        reply(call("read_file", path="calc.py")),  # short: kept
+        reply(call("read_file", path="check.py")),  # most recent: kept
+        reply(plan()),
+        reply(call("edit_file", **FIX)),
+        reply(text="done"),
+    ], keep_recent_tool_results=1)
+    result = loop.run("fix add")
+    assert result.status == "done"
+
+    sent = client.requests[3]["messages"]
+    tool_results = []
+    for message in sent:
+        if message.role == "tool":
+            tool_results.append(message)
+    assert tool_results[0].text == cleared_text("read_file")
+    assert "return a - b" in tool_results[1].text
+    assert "1 passed" in tool_results[2].text
+
+    # By the last call the plan reply is no longer the most recent result, but it is never cleared.
+    old_plan_reply = client.requests[5]["messages"][-3]
+    assert old_plan_reply.tool_name == "submit_plan"
+    assert "PHASE 2: EDIT" in old_plan_reply.text
+
+    full_history = []
+    for message in loop.messages:
+        if message.role == "tool" and message.tool_name == "read_file":
+            full_history.append(message)
+    assert "failures" in full_history[0].text  # the loop's own history keeps everything
 
 
 def test_text_plan_without_submit_plan_still_moves_on(make_loop):

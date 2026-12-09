@@ -5,7 +5,8 @@ Works on a copy: the caller's message list is never changed, so logs and debuggi
 
 from dataclasses import replace
 
-KEEP_RECENT_TOOL_RESULTS = 6
+from mini_agent.config import KEEP_RECENT_TOOL_RESULTS
+
 MIN_CHARS_TO_CLEAR = 200  # results this short or shorter cost little and still show what happened
 
 # Results the model must keep seeing: skill instructions, and the plan reply (it carries the edit instructions).
@@ -17,7 +18,10 @@ def cleared_text(tool_name):
 
 
 def clear_old_tool_results(messages, keep_recent=KEEP_RECENT_TOOL_RESULTS, min_chars=MIN_CHARS_TO_CLEAR):
-    """Return a new list where tool results older than the last `keep_recent` have their large text replaced."""
+    """Return a new list where tool results older than the last `keep_recent` have their large text replaced.
+
+    The original list is not changed. Only the copy sent to the model is made smaller.
+    """
     tool_positions = []
     for position, message in enumerate(messages):
         if message.role == "tool":
@@ -28,6 +32,7 @@ def clear_old_tool_results(messages, keep_recent=KEEP_RECENT_TOOL_RESULTS, min_c
     else:
         old_positions = tool_positions
 
+    # Make a copy. We change the copy, the original history stays full.
     trimmed = list(messages)
     for position in old_positions:
         message = trimmed[position]

@@ -128,3 +128,4 @@
 - `mini_agent/context.py`: before each model call, a copy of the history has tool results older than the last 6 replaced with a short placeholder, if over 200 chars. `self.messages` stays full.
 - Never cleared: `load_skill` (no such tool yet; protected ahead of time) and `submit_plan` (its reply carries the edit instructions).
 - Wired into `AgentLoop.converse`. 6 new tests in `tests/test_context.py`; 209 passing.
+- Follow-up: the "keep last 6" number is now `Config.keep_recent_tool_results` (default 6, Config field only, like the other budgets). Added a full-loop test (`test_old_large_tool_results_are_cleared_in_the_loop`): with keep=1 an old large `read_file` result is cleared in what the model gets, short and recent ones are kept, the old `submit_plan` reply stays, and `loop.messages` keeps the full text. 210 passing.

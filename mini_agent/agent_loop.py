@@ -261,7 +261,8 @@ class AgentLoop:
 
         while True:
             try:
-                response = self.client.chat(SYSTEM_PROMPT, clear_old_tool_results(self.messages), specs)
+                messages_to_send = clear_old_tool_results(self.messages, self.config.keep_recent_tool_results)
+                response = self.client.chat(SYSTEM_PROMPT, messages_to_send, specs)
             except LLMError as error:
                 self.error = str(error)
                 self.log.event("error", phase, f"model call failed: {error}")
