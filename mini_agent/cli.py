@@ -1,15 +1,19 @@
-"""Command-line entry point: parses arguments, validates input, loads config."""
+"""Command-line entry point: parses arguments, validates input, loads config, starts the run."""
 
 import argparse
 import os
 import sys
 from pathlib import Path
 
+from mini_agent.agent_loop import DONE, run_agent
 from mini_agent.config import ConfigError, load_config, load_env_file
+from mini_agent.llm_client import LLMError
+from mini_agent.workspace import WorkspaceError
 
 EXIT_OK = 0
 EXIT_CONFIG_ERROR = 1
 EXIT_USAGE_ERROR = 2
+EXIT_NOT_DONE = 3  # refused to start, or finished without passing tests
 
 
 def build_parser():
@@ -64,15 +68,26 @@ def main(argv=None):
         print(f"config error: {error}", file=sys.stderr)
         return EXIT_CONFIG_ERROR
 
-    if args.non_interactive:
-        mode = "non-interactive"
-    else:
-        mode = "interactive"
+    interactive = not args.non_interactive
+    try:
+        result = run_agent(repo_path, task, config, interactive)
+    except (WorkspaceError, LLMError) as error:
+        print(f"refused: {error}", file=sys.stderr)
+        return EXIT_NOT_DONE
 
-    print(f"repo:     {repo_path}")
-    print(f"task:     {task}")
-    print(f"provider: {config.provider}")
-    print(f"model:    {config.model}")
-    print(f"mode:     {mode}")
-    print("(agent loop not built yet)")
-    return EXIT_OK
+    print_result(result)
+    if result.status == DONE:
+        return EXIT_OK
+    return EXIT_NOT_DONE
+
+
+def print_result(result):
+    print()
+    print(f"status:     {result.status}")
+    print(f"branch:     {result.branch}")
+    print(f"commit:     {result.commit or '(no changes)'}")
+    print(f"test:       {result.test_command or '(none)'} - {result.test_command_note}")
+    print(f"test runs:  {len(result.test_runs)}, repairs: {result.repair_attempts}, tool calls: {result.tool_calls_used}")
+    if result.error:
+        print(f"error:      {result.error}")
+    print(f"log:        {result.text_log}")

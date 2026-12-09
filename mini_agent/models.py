@@ -96,3 +96,27 @@ class ChatResponse:
     input_tokens: int
     output_tokens: int
     raw: object = None  # provider's own reply object, for Message.raw
+
+
+@dataclass(frozen=True)
+class RunResult:
+    """What one agent run did. Produced by agent_loop, used by verifier and reporter.
+
+    Facts (test_runs, tool_calls_used, commit) come from real execution.
+    model_summary is only the model's own claim and must not be reported as fact.
+    """
+
+    status: str  # "done", "tests_failing", "unverified", "budget_exhausted", "refused" or "error"
+    plan: dict  # summary, steps, files_to_change, test_command, assumptions, questions
+    test_command: str | None
+    test_command_note: str  # how the test command was chosen, or why none ran
+    test_runs: tuple  # of CommandResult, in order
+    repair_attempts: int
+    tool_calls_used: int
+    questions_and_answers: tuple  # of (question, answer); answer "" means not answered
+    model_summary: str
+    error: str = ""
+    branch: str = ""
+    commit: str | None = None
+    jsonl_log: str = ""
+    text_log: str = ""

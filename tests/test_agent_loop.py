@@ -1,0 +1,406 @@
+import io
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from mini_agent import agent_loop
+from mini_agent.agent_loop import AgentLoop, run_agent
+from mini_agent.command_runner import CommandRunner
+from mini_agent.config import Config
+from mini_agent.llm_client import LLMError
+from mini_agent.models import ChatResponse, RepoContext, ToolCall
+from mini_agent.repo_inspector import DETECTED, PICK_FROM_LIST, SUGGEST_AND_CONFIRM
+from mini_agent.run_log import RunLog
+from mini_agent.tools import Tools
+from mini_agent.workspace import Workspace, WorkspaceError
+
+SECRET = "configured-secret-key-123456"
+CHECK = f"{shlex.quote(sys.executable)} check.py"
+CHECK_SCRIPT = """import sys
+source = open("calc.py").read()
+if "return a + b" in source:
+    print("1 passed")
+    sys.exit(0)
+print("FAILED test_add: add(2, 3) != 5")
+sys.exit(1)
+"""
+FIX = {"path": "calc.py", "old_text": "return a - b", "new_text": "return a + b"}
+WRONG_FIX = {"path": "calc.py", "old_text": "return a - b", "new_text": "return a * b"}
+
+
+def git(repo, *args):
+    result = subprocess.run(
+        ["git", "-c", "user.name=test", "-c", "user.email=test@example.com", *args],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout.strip()
+
+
+def make_repo(path, files):
+    path.mkdir()
+    git(path, "init")
+    git(path, "config", "user.name", "test")
+    git(path, "config", "user.email", "test@example.com")
+    for name, content in files.items():
+        (path / name).write_text(content)
+    git(path, "add", ".")
+    git(path, "commit", "-m", "initial")
+    return path
+
+
+class FakeClient:
+    """Returns scripted replies in order and records what it was sent."""
+
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.requests = []
+
+    def chat(self, system, messages, tools):
+        tool_names = []
+        for spec in tools:
+            tool_names.append(spec.name)
+        self.requests.append({"messages": list(messages), "tools": tool_names})
+        if not self.replies:
+            raise AssertionError("model called more often than the test scripted")
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+
+call_counter = [0]
+
+
+def call(name, **arguments):
+    call_counter[0] += 1
+    return ToolCall(id=f"call-{call_counter[0]}", name=name, arguments=arguments)
+
+
+def reply(*calls, text="", stop_reason=None):
+    if stop_reason is None:
+        if calls:
+            stop_reason = "tool_use"
+        else:
+            stop_reason = "end_turn"
+    return ChatResponse(text=text, tool_calls=calls, stop_reason=stop_reason, input_tokens=10, output_tokens=5)
+
+
+def plan(**extra):
+    arguments = {"summary": "Fix add in calc.py", "steps": ["change - to +"]}
+    arguments.update(extra)
+    return call("submit_plan", **arguments)
+
+
+def last_text(request):
+    return request["messages"][-1].text
+
+
+@pytest.fixture
+def repo(tmp_path):
+    return make_repo(
+        tmp_path / "repo",
+        {"calc.py": "def add(a, b):\n    return a - b\n", "check.py": CHECK_SCRIPT},
+    )
+
+
+@pytest.fixture
+def make_loop(repo, tmp_path):
+    """Build an AgentLoop on the test repo. Returns (loop, client, answers asked)."""
+    logs = []
+
+    def build(replies, command_choice=DETECTED, interactive=False, answers=(), **config_overrides):
+        settings = {"allowed_commands": (CHECK,)}
+        settings.update(config_overrides)
+        config = Config(provider="gemini", model="test-model", api_key=SECRET, **settings)
+        test_command = None
+        if command_choice == DETECTED:
+            test_command = CHECK
+        context = RepoContext(
+            root=str(repo),
+            language="python",
+            test_command=test_command,
+            test_command_reason="test setup",
+            command_choice=command_choice,
+            files=["calc.py", "check.py"],
+            docs={},
+        )
+        client = FakeClient(replies)
+        workspace = Workspace(repo)
+        runner = CommandRunner(workspace.root, config.allowed_commands, 30)
+        tools = Tools(workspace, runner, config.max_output_chars)
+        log = RunLog([SECRET], tmp_path / "logs", io.StringIO())
+        logs.append(log)
+        prompts = []
+        answer_list = list(answers)
+
+        def ask(prompt):
+            prompts.append(prompt)
+            return answer_list.pop(0)
+
+        loop = AgentLoop(config, client, tools, runner, context, log, interactive, ask)
+        return loop, client, prompts
+
+    yield build
+    for log in logs:
+        log.close()
+
+
+# --- main path ---
+
+def test_plan_edit_and_passing_tests(make_loop, repo):
+    loop, client, _ = make_loop([
+        reply(call("read_file", path="calc.py")),
+        reply(plan(files_to_change=["calc.py"])),
+        reply(call("edit_file", **FIX)),
+        reply(text="Changed - to + in add."),
+    ])
+    result = loop.run("fix add")
+
+    assert result.status == "done"
+    assert "return a + b" in (repo / "calc.py").read_text()
+    assert result.plan["files_to_change"] == ["calc.py"]
+    assert len(result.test_runs) == 1
+    assert result.test_runs[0].exit_code == 0
+    assert result.tool_calls_used == 2  # submit_plan is not counted
+    assert result.model_summary == "Changed - to + in add."
+
+
+def test_plan_phase_offers_read_only_tools(make_loop):
+    loop, client, _ = make_loop([reply(plan()), reply(call("edit_file", **FIX)), reply(text="done")])
+    loop.run("fix add")
+    assert client.requests[0]["tools"] == ["list_files", "search", "read_file", "submit_plan"]
+    assert "edit_file" in client.requests[1]["tools"]
+    assert "submit_plan" not in client.requests[1]["tools"]
+
+
+def test_edit_in_plan_phase_is_refused(make_loop, repo):
+    loop, client, _ = make_loop([
+        reply(call("edit_file", **FIX)),
+        reply(plan()),
+        reply(text="nothing done"),
+    ], command_choice=PICK_FROM_LIST)
+    result = loop.run("fix add")
+    assert "return a - b" in (repo / "calc.py").read_text()
+    refused = client.requests[1]["messages"][-1]
+    assert refused.is_error
+    assert "not allowed during planning" in refused.text
+    assert result.status == "unverified"
+
+
+def test_plan_reply_carries_edit_instructions(make_loop):
+    loop, client, _ = make_loop([reply(plan()), reply(text="done")], command_choice=PICK_FROM_LIST)
+    loop.run("fix add")
+    plan_result = client.requests[1]["messages"][-1]
+    assert plan_result.role == "tool"
+    assert plan_result.tool_name == "submit_plan"
+    assert "PHASE 2: EDIT" in plan_result.text
+
+
+def test_text_plan_without_submit_plan_still_moves_on(make_loop):
+    loop, client, _ = make_loop([
+        reply(text="I will change - to +."),
+        reply(call("edit_file", **FIX)),
+        reply(text="done"),
+    ])
+    result = loop.run("fix add")
+    assert result.status == "done"
+    assert result.plan["summary"] == "I will change - to +."
+    assert client.requests[1]["messages"][-1].role == "user"
+
+
+# --- repair ---
+
+def test_failing_tests_are_sent_back_and_repaired(make_loop, repo):
+    loop, client, _ = make_loop([
+        reply(plan()),
+        reply(call("edit_file", **WRONG_FIX)),
+        reply(text="done"),
+        reply(call("edit_file", path="calc.py", old_text="return a * b", new_text="return a + b")),
+        reply(text="fixed"),
+    ])
+    result = loop.run("fix add")
+
+    assert result.status == "done"
+    assert result.repair_attempts == 1
+    assert len(result.test_runs) == 2
+    repair_prompt = last_text(client.requests[3])
+    assert "repair attempt 1 of 3" in repair_prompt
+    assert "FAILED test_add" in repair_prompt
+
+
+def test_repairs_stop_at_the_limit(make_loop):
+    replies = [reply(plan()), reply(text="did nothing")]
+    for _ in range(3):
+        replies.append(reply(text="still nothing"))
+    loop, client, _ = make_loop(replies)
+    result = loop.run("fix add")
+
+    assert result.status == "tests_failing"
+    assert result.repair_attempts == 3
+    assert len(result.test_runs) == 4
+
+
+# --- budgets and stops ---
+
+def test_tool_call_budget_stops_the_run(make_loop):
+    replies = []
+    for _ in range(5):
+        replies.append(reply(call("read_file", path="calc.py")))
+    loop, client, _ = make_loop(replies, max_tool_calls=2)
+    result = loop.run("fix add")
+
+    assert result.status == "budget_exhausted"
+    assert result.tool_calls_used == 2
+    assert result.test_runs == ()  # stopped while planning: nothing was edited
+    assert "budget" in result.error
+
+
+def test_budget_in_edit_phase_still_runs_tests(make_loop):
+    loop, client, _ = make_loop(
+        [reply(plan()), reply(call("edit_file", **FIX)), reply(call("read_file", path="calc.py"))],
+        max_tool_calls=1,
+    )
+    result = loop.run("fix add")
+    assert result.status == "budget_exhausted"
+    assert len(result.test_runs) == 1
+    assert result.test_runs[0].exit_code == 0
+
+
+def test_refusal_stops(make_loop):
+    loop, client, _ = make_loop([reply(text="no", stop_reason="refusal")])
+    result = loop.run("fix add")
+    assert result.status == "refused"
+
+
+def test_model_error_stops(make_loop):
+    loop, client, _ = make_loop([LLMError("Gemini API error 503 UNAVAILABLE: overloaded")])
+    result = loop.run("fix add")
+    assert result.status == "error"
+    assert "503" in result.error
+
+
+# --- questions ---
+
+def test_interactive_questions_are_asked_and_answered(make_loop):
+    loop, client, prompts = make_loop(
+        [reply(plan(questions=["Keep the old name?"])), reply(text="done")],
+        command_choice=PICK_FROM_LIST,
+        interactive=True,
+        answers=["yes, keep it"],
+    )
+    result = loop.run("fix add")
+    assert "Keep the old name?" in prompts[0]
+    assert result.questions_and_answers == (("Keep the old name?", "yes, keep it"),)
+    assert "A: yes, keep it" in last_text(client.requests[1])
+
+
+def test_non_interactive_never_asks(make_loop):
+    loop, client, prompts = make_loop(
+        [reply(plan(questions=["Keep the old name?"])), reply(text="done")],
+        command_choice=PICK_FROM_LIST,
+        interactive=False,
+    )
+    result = loop.run("fix add")
+    assert prompts == []
+    assert result.questions_and_answers == (("Keep the old name?", ""),)
+    assert "Nobody can answer" in last_text(client.requests[1])
+
+
+# --- test command choice ---
+
+def test_model_picks_from_allowed_list(make_loop):
+    loop, client, prompts = make_loop(
+        [reply(plan(test_command=CHECK)), reply(call("edit_file", **FIX)), reply(text="done")],
+        command_choice=PICK_FROM_LIST,
+    )
+    result = loop.run("fix add")
+    assert result.test_command == CHECK
+    assert result.status == "done"
+    assert prompts == []
+
+
+def test_suggested_command_runs_after_user_approval(make_loop):
+    suggested = f"{shlex.quote(sys.executable)} check.py --verbose"
+    loop, client, prompts = make_loop(
+        [reply(plan(test_command=suggested)), reply(call("edit_file", **FIX)), reply(text="done")],
+        command_choice=SUGGEST_AND_CONFIRM,
+        interactive=True,
+        answers=["y"],
+    )
+    result = loop.run("fix add")
+    assert "Allow it for this run?" in prompts[0]
+    assert result.test_command == suggested
+    assert result.status == "done"
+
+
+def test_suggested_command_declined_is_unverified(make_loop):
+    loop, client, prompts = make_loop(
+        [reply(plan(test_command="cargo test")), reply(text="done")],
+        command_choice=SUGGEST_AND_CONFIRM,
+        interactive=True,
+        answers=["n"],
+    )
+    result = loop.run("fix add")
+    assert result.status == "unverified"
+    assert result.test_runs == ()
+    assert "did not approve" in result.test_command_note
+
+
+def test_suggested_command_not_run_in_non_interactive_mode(make_loop):
+    loop, client, prompts = make_loop(
+        [reply(plan(test_command="cargo test")), reply(text="done")],
+        command_choice=SUGGEST_AND_CONFIRM,
+        interactive=False,
+    )
+    result = loop.run("fix add")
+    assert prompts == []
+    assert result.status == "unverified"
+    assert "non-interactive" in result.test_command_note
+
+
+# --- run_agent: setup and commit ---
+
+def test_run_agent_works_on_new_branch_and_commits(tmp_path):
+    repo = make_repo(tmp_path / "notes-repo", {"notes.txt": "hello\n"})
+    start_branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+    start_commit = git(repo, "rev-parse", "HEAD")
+    client = FakeClient([
+        reply(plan(summary="Say bye")),
+        reply(call("edit_file", path="notes.txt", old_text="hello", new_text=f"bye {SECRET}")),
+        reply(text="done"),
+    ])
+    config = Config(provider="gemini", model="test-model", api_key=SECRET)
+    result = run_agent(repo, "say bye in notes", config, False, client=client, logs_dir=tmp_path / "logs", console=io.StringIO())
+
+    assert result.status == "unverified"
+    assert result.branch == "agent/say-bye-in-notes"
+    assert git(repo, "rev-parse", "--abbrev-ref", "HEAD") == "agent/say-bye-in-notes"
+    assert git(repo, "rev-parse", start_branch) == start_commit  # starting branch untouched
+    assert result.commit == git(repo, "rev-parse", "HEAD")
+    assert git(repo, "status", "--porcelain") == ""
+    assert "Status: unverified" in git(repo, "log", "-1", "--format=%B")
+    log_text = Path(result.jsonl_log).read_text()
+    assert SECRET not in log_text
+
+
+def test_run_agent_refuses_dirty_tree_before_anything(tmp_path):
+    repo = make_repo(tmp_path / "dirty-repo", {"notes.txt": "hello\n"})
+    (repo / "scratch.txt").write_text("my work")
+    client = FakeClient([])
+    config = Config(provider="gemini", model="test-model", api_key=SECRET)
+    with pytest.raises(WorkspaceError):
+        run_agent(repo, "say bye", config, False, client=client, logs_dir=tmp_path / "logs", console=io.StringIO())
+    assert client.requests == []
+    assert git(repo, "branch", "--list", "agent/*") == ""
+
+
+def test_commit_message_is_short_and_has_status():
+    message = agent_loop.commit_message("x" * 100 + "\nsecond line", "done")
+    assert message.splitlines()[0] == "agent: " + "x" * 60 + "..."
+    assert "Status: done" in message

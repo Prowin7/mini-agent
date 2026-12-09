@@ -1,6 +1,8 @@
 import pytest
 
 from mini_agent import cli
+from mini_agent.models import RunResult
+from mini_agent.workspace import WorkspaceError
 
 FAKE_KEY = "sk-test-not-a-real-key"
 
@@ -20,19 +22,67 @@ def valid_env(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
 
 
-def test_valid_run_prints_summary_without_key(git_repo, valid_env, capsys):
+def make_result(status):
+    return RunResult(
+        status=status,
+        plan={},
+        test_command="python -m pytest",
+        test_command_note="detected",
+        test_runs=(),
+        repair_attempts=0,
+        tool_calls_used=4,
+        questions_and_answers=(),
+        model_summary="",
+        branch="agent/fix-the-bug",
+        commit="abc123",
+        text_log="logs/run.log",
+    )
+
+
+@pytest.fixture
+def fake_run(monkeypatch):
+    """Replace the real agent run; records the arguments it was called with."""
+    calls = []
+
+    def fake_run_agent(repo_path, task, config, interactive):
+        calls.append({"repo_path": repo_path, "task": task, "interactive": interactive})
+        return make_result(fake_run_agent.status)
+
+    fake_run_agent.status = "done"
+    monkeypatch.setattr(cli, "run_agent", fake_run_agent)
+    return fake_run_agent, calls
+
+
+def test_valid_run_prints_result_without_key(git_repo, valid_env, fake_run, capsys):
     exit_code = cli.main([str(git_repo), "fix the bug"])
     output = capsys.readouterr()
     assert exit_code == cli.EXIT_OK
-    assert "fix the bug" in output.out
-    assert "interactive" in output.out
+    assert "status:     done" in output.out
+    assert "agent/fix-the-bug" in output.out
+    assert fake_run[1][0]["task"] == "fix the bug"
+    assert fake_run[1][0]["interactive"] is True
     assert FAKE_KEY not in output.out
     assert FAKE_KEY not in output.err
 
 
-def test_non_interactive_flag(git_repo, valid_env, capsys):
+def test_non_interactive_flag(git_repo, valid_env, fake_run):
     cli.main([str(git_repo), "fix the bug", "--non-interactive"])
-    assert "non-interactive" in capsys.readouterr().out
+    assert fake_run[1][0]["interactive"] is False
+
+
+def test_run_not_done_exits_with_not_done(git_repo, valid_env, fake_run):
+    fake_run[0].status = "tests_failing"
+    assert cli.main([str(git_repo), "fix the bug"]) == cli.EXIT_NOT_DONE
+
+
+def test_workspace_refusal_is_reported(git_repo, valid_env, monkeypatch, capsys):
+    def refuse(repo_path, task, config, interactive):
+        raise WorkspaceError("Repository has uncommitted or untracked changes")
+
+    monkeypatch.setattr(cli, "run_agent", refuse)
+    exit_code = cli.main([str(git_repo), "fix the bug"])
+    assert exit_code == cli.EXIT_NOT_DONE
+    assert "uncommitted" in capsys.readouterr().err
 
 
 def test_missing_repo_path(tmp_path, valid_env, capsys):
