@@ -17,5 +17,18 @@
   - 7. Test command detection → when building `repo_inspector`
   - 10. Budgets (tool calls, repairs, timeout, output size) → when building `agent_loop`
   - 12. Pre-existing vs new failures → from real failures, when building `verifier`
-  - Which provider to implement first behind `llm_client` → when building `llm_client`
+  - Gemini key var (`GEMINI_API_KEY` vs `GOOGLE_API_KEY`) → when building `llm_client`
 - No code yet. Next: `config` + `cli`.
+
+### Step 1: config + cli (done)
+- Choices: python-dotenv for `.env`; provider-standard key vars; run via `python -m mini_agent`; pytest from the start.
+- Added `mini_agent/config.py`, `mini_agent/cli.py`, `__main__.py`, `requirements.txt`, `.env.example`.
+- Tests: `tests/test_config.py`, `tests/test_cli.py`, 17 passing (`.venv/bin/python -m pytest -q`).
+- CLI currently prints a summary and stops; wired to `agent_loop` later.
+- Next: `workspace` (path guard + clean-tree check).
+
+### Decision: llm_client factory
+- `create_client(config)` returns a Gemini, Anthropic or OpenAI client; all share `chat()` with neutral types.
+- Recorded in `notes/architecture.md` (Section 5, "llm_client design"). No code yet.
+- Config will gain a `gemini` provider entry when `llm_client` is built.
+- Sub-decisions: official SDKs; install only the SDK in use (lazy import); single `llm_client.py`. Gemini key var still open.

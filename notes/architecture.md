@@ -8,7 +8,7 @@ Status: design only. Decisions recorded 2026-12-09 (see Section 5).
 | # | Topic | Choice |
 |---|---|---|
 | 1 | Interface | **A**: CLI only |
-| 2 | Model | **D**: provider-agnostic `llm_client` |
+| 2 | Model | **D**: provider-agnostic `llm_client`; a factory returns a Gemini, Anthropic or OpenAI client, all with the same `chat()` (Section 5, "llm_client design") |
 | 3 | Loop | **A**: hand-written tool-calling loop |
 | 4 | Planning | **A**: separate read-only plan phase, then edit phase |
 | 5 | Edits | **A + B**: `edit_file` for changes, `write_file` only for new files |
@@ -49,13 +49,13 @@ mini_agent/
 
 | Module | Role | Owns | Does NOT do |
 |---|---|---|---|
-| `cli.py` | Parse `repo_path`, `task`, optional flags (`--test-cmd`, `--max-steps`, `--yes`). Start the run. | Argument validation | Any agent logic |
-| `config.py` | Read model name, API key (from env / `.env`), limits (max tool calls, max repair attempts, command timeout, output truncation size). | One `Config` object | Never prints the key |
+| `cli.py` | Run as `python -m mini_agent <repo_path> "<task>" [--non-interactive]`. Validates the path is an existing git repo root and the task is non-empty. Exit codes: 0 ok, 1 config error, 2 usage error. Flags for test command / budgets added once Decisions 7 and 10 are made. | Argument validation | Any agent logic |
+| `config.py` | Reads `MINI_AGENT_PROVIDER`, `MINI_AGENT_MODEL` and the provider's standard key var (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY`). Loads only the agent's own `.env` (python-dotenv); real env vars win. Budgets added later (Decision 10). | One `Config` object | Never prints the key (excluded from repr) |
 | `workspace.py` | The safety boundary. Resolves every path against the repo root and rejects anything outside (incl. `..` and symlink escapes). Checks `git status` at start and **refuses to run** if anything is modified or untracked, telling the user to commit or stash. | `resolve_path()`, `require_clean_tree()` | File I/O itself; never stashes |
 | `repo_inspector.py` | Builds a `RepoContext`: file tree (ignoring `.git`, `node_modules`, `.venv`…), README, repo instruction files (`AGENTS.md`, `CONTRIBUTING.md`, etc.), detected language, candidate test command. | `inspect(repo) -> RepoContext` | Deciding what to change |
 | `tools.py` | The tools the model can call: `list_files`, `search`, `read_file`, `edit_file` (exact unique-match replace in an existing file), `write_file` (new files only; refuses if the file exists), `run_command` (allowlisted only). Each has a JSON schema for the model and a Python function. Every call goes through `workspace.py`. Returns a uniform `ToolResult(ok, output, error)`. | Tool registry | Looping, retries |
 | `command_runner.py` | Runs one command: no `shell=True`, cwd = repo, timeout, captures exit code + stdout + stderr, truncates long output. Rejects any command not on the allowlist (detected/configured test + check commands). | `run(cmd) -> CommandResult` | Interpreting test results |
-| `llm_client.py` | Thin wrapper: send messages + tool schemas, get back text and/or tool calls. Hides provider format differences. Counts tokens for cost reporting. | One `chat()` function | Business logic |
+| `llm_client.py` | `create_client(config)` factory returns `GeminiClient`, `AnthropicClient` or `OpenAIClient`. All share one `chat()` method that takes and returns neutral types, so `agent_loop` never sees provider formats. Counts tokens for cost reporting. | Factory + 3 clients + neutral types | Business logic, retries of tool calls |
 | `agent_loop.py` | Runs the phases in order (Section 3). Enforces the step budget. Feeds tool results back to the model. | Phase state machine | Tool internals |
 | `verifier.py` | Runs the test command **before** any edit (baseline) and **after** each edit round. Compares: which failures are pre-existing vs newly introduced. | `Baseline`, `compare(before, after)` | Fixing code |
 | `run_log.py` | Records every step as one JSON event: phase, tool name, args, result (truncated), timing. Writes `logs/<timestamp>.jsonl` (source of truth) and renders a readable view to console and `logs/<timestamp>.log`. Logs live in the agent folder, never in the target repo. Redacts anything that looks like a secret. | The event list | Formatting the final summary |
@@ -164,6 +164,49 @@ the module layout above lets you add it later as a thin layer over
 
 Expected cost per run with a hosted model is small (tens of thousands of tokens),
 but should be measured and written in the README as the spec asks.
+
+#### llm_client design (chosen)
+
+```
+config.provider ──► create_client(config) ──► GeminiClient
+                                          ├─► AnthropicClient
+                                          └─► OpenAIClient
+                    all implement: chat(system, messages, tools) -> ChatResponse
+```
+
+Neutral types (the only things `agent_loop` sees):
+
+| Type | Fields |
+|---|---|
+| `ToolSpec` | name, description, parameters (JSON schema) |
+| `Message` | role (`user` / `assistant` / `tool`), text, tool_calls, tool_call_id |
+| `ToolCall` | id, name, arguments (dict) |
+| `ChatResponse` | text, tool_calls, stop_reason, input_tokens, output_tokens |
+
+Each client translates neutral → provider request, and provider response →
+neutral. Unknown provider → `ConfigError` (config already validates this).
+Gemini doesn't always return tool-call ids, so `GeminiClient` generates its own.
+
+Tradeoff: three translators to maintain and test, in exchange for switching
+provider with one env var. Adding a provider = one new class + one factory line.
+
+Sub-decisions:
+- **Chosen:** official SDKs (`anthropic`, `openai`, `google-genai`).
+- **Chosen:** lazy import: only the chosen provider's SDK is installed; clear error if it's missing.
+- **Chosen:** one `llm_client.py` file.
+- **Open:** Gemini key var (`GEMINI_API_KEY` vs `GOOGLE_API_KEY`).
+
+Options considered:
+
+| Topic | Options |
+|---|---|
+| How to call APIs | **SDKs** (`anthropic`, `openai`, `google-genai`): typed, handle retries; 3 deps. **Raw HTTP** (`httpx`): 1 dep, full control; you hand-write request/response shapes. |
+| Dependencies | **Install all three SDKs**: simple, heavier install. **Lazy import**: only the chosen provider's SDK needed; clear error if missing. |
+| Gemini key var | **`GEMINI_API_KEY`**: Google's current docs name. **`GOOGLE_API_KEY`**: also read by the SDK and takes precedence if both are set. |
+| File layout | **One `llm_client.py`**: everything in one place, ~250 lines. **`llm_client/` package**: one file per provider + `base.py` + `factory.py`; easier to read each translator. |
+
+Config impact: `config.PROVIDER_KEY_VARS` gains a `gemini` entry. Existing
+config/cli tests stay valid; new tests cover the gemini key var.
 
 ### Decision 3: Agent loop: own loop, SDK helper, or framework?
 
@@ -277,7 +320,7 @@ mini-agent/
 ## 8. Consequences of the choices (to remember while building)
 
 - **Decision 8:** after a run, the target repo has the agent's changes, so a second run refuses until you commit or reset them. Test runs can create files (`__pycache__`, `.pytest_cache`); if the target repo doesn't gitignore them, they show up as untracked in the diff.
-- **Decision 2:** still need to pick which provider gets implemented first behind `llm_client`.
+- **Decision 2:** all three providers (Gemini, Anthropic, OpenAI) are built behind one factory; four sub-decisions remain (see "llm_client design").
 - **Decision 6:** the allowlist depends on Decision 7 (test command), so 7 must be settled before `command_runner` is finished.
 - **Decision 9:** the sample run for submission needs either a task that isn't ambiguous or `--non-interactive`.
 
