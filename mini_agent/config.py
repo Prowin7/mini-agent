@@ -34,6 +34,9 @@ SUMMARIZE_AT_INPUT_TOKENS = 50_000  # above this, the history is replaced by a s
 MAX_SUMMARIES = 3  # per run
 MAX_NOTES_PER_RUN = 3  # repo notes the agent may save in one run
 NOTES_KEPT = 10  # newest repo notes kept and shown at the start of a run
+HELPER_MAX_QUESTIONS = 2  # ask_helper calls per run; each costs one main tool call
+HELPER_MAX_TOOL_CALLS = 8  # the helper's own read calls per question
+HELPER_ANSWER_CHARS = 1_500
 
 # The only commands the agent may ever run (exact match, no extra arguments).
 ALLOWED_COMMANDS = (
@@ -59,6 +62,9 @@ class Config:
     max_summaries: int = MAX_SUMMARIES
     max_notes_per_run: int = MAX_NOTES_PER_RUN
     notes_kept: int = NOTES_KEPT
+    helper_max_questions: int = HELPER_MAX_QUESTIONS
+    helper_max_tool_calls: int = HELPER_MAX_TOOL_CALLS
+    helper_answer_chars: int = HELPER_ANSWER_CHARS
     allowed_commands: tuple = ALLOWED_COMMANDS
 
 

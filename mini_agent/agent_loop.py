@@ -8,10 +8,11 @@ from dataclasses import replace
 from pathlib import Path
 
 from mini_agent.command_runner import CommandNotAllowed, CommandRunner
+from mini_agent.helper_agent import ASK_HELPER_SPEC, run_helper
 from mini_agent.context import SUMMARY_REQUEST, clear_old_tool_results, estimate_tokens
 from mini_agent.llm_client import LLMError, assistant_message, create_client
 from mini_agent.memory import DEFAULT_MEMORY_DIR, RepoMemory, format_notes, memory_path
-from mini_agent.models import Message, RunResult, ToolSpec
+from mini_agent.models import Message, RunResult, ToolResult, ToolSpec
 from mini_agent.reporter import build_report
 from mini_agent.repo_inspector import DETECTED, PICK_FROM_LIST, format_repo_context, inspect_repo
 from mini_agent.run_log import DEFAULT_LOGS_DIR, RunLog
@@ -228,6 +229,7 @@ class AgentLoop:
         self.answers_text = ""
         self.edited_files = []
         self.loaded_skills = []
+        self.helper_questions = 0
         self.last_input_tokens = 0
         self.summaries_done = 0
 
@@ -295,6 +297,8 @@ class AgentLoop:
         """Talk to the model until it stops calling tools, submits a plan, or a limit is hit."""
         plan_phase = phase == PLAN
         specs = self.tools.specs(plan_phase)
+        if self.config.helper_max_questions > 0:
+            specs.append(ASK_HELPER_SPEC)  # stays offered after the limit, so the tool list never changes mid-run
         if plan_phase:
             specs.append(SUBMIT_PLAN_SPEC)
 
@@ -336,7 +340,10 @@ class AgentLoop:
                     self.log.event("budget", phase, self.error)
                     return BUDGET_EXHAUSTED
                 self.tool_calls_used += 1
-                result = self.tools.execute(call.name, call.arguments, plan_phase)
+                if call.name == ASK_HELPER_SPEC.name:
+                    result = self.ask_helper(call.arguments)
+                else:
+                    result = self.tools.execute(call.name, call.arguments, plan_phase)
                 if result.ok and call.name in EDIT_TOOLS:
                     self.edit_count += 1
                     if call.arguments["path"] not in self.edited_files:
@@ -350,6 +357,21 @@ class AgentLoop:
                 self.plan_call = plan_call
                 self.plan = read_plan(plan_call.arguments)
                 return PLAN_SUBMITTED
+
+    def ask_helper(self, arguments):
+        """One read-only helper question; costs one main tool call. Problems go back to the model as errors."""
+        question = None
+        if isinstance(arguments, dict):
+            question = arguments.get("question")
+        if not isinstance(question, str) or not question.strip():
+            return ToolResult(ok=False, output="Error: ask_helper needs a non-empty 'question' string.")
+        if self.helper_questions >= self.config.helper_max_questions:
+            limit = self.config.helper_max_questions
+            message = f"Error: helper limit reached ({limit} per run). Read the files yourself."
+            return ToolResult(ok=False, output=message)
+        self.helper_questions += 1
+        repo_context_text = format_repo_context(self.context, self.config.max_output_chars)
+        return run_helper(self.client, self.tools, question.strip(), repo_context_text, self.config, self.log)
 
     # --- summarizing a history that got too big ---
 
@@ -413,6 +435,8 @@ class AgentLoop:
             lines.append(f"- Tests before any edit ({self.test_command}): {describe_outcome(self.baseline)}")
         if self.comparison is not None:
             lines.append(f"- Last test run, compared with before: {describe_comparison(self.comparison)}")
+        if self.helper_questions:
+            lines.append(f"- Helper questions used: {self.helper_questions} of {self.config.helper_max_questions}.")
         if self.repair_attempts:
             lines.append(f"- Repair attempt {self.repair_attempts} of {self.config.max_repair_attempts}.")
         lines.append("")

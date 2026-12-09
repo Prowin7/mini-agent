@@ -37,6 +37,7 @@ Stops on: all tests pass, repairs used up, 30 tool calls used, model refusal, or
 | `submit_plan` | plan | Ends planning: summary, steps, files, test command, assumptions, questions |
 | `load_skill` | plan, edit | Returns one skill's how-to text; offered only when skills exist |
 | `save_note` | edit | Saves one short note about the repo for later runs; max 3 per run |
+| `ask_helper` | plan, edit | Hands a question to a read-only helper; returns a short answer; max 2 per run |
 
 Tool errors (bad path, no match, command not allowed) go back to the model as results; they never
 crash the run. Output to the model is cut to 10k characters (head + tail); logs keep everything.
@@ -77,6 +78,19 @@ of which are shown. Notes that redaction would change (secrets) are refused. Bec
 notes from what it read, they could carry injected text into later runs, so they are shown labelled
 "may be outdated and were not checked; the code wins". They are also repeated in a summary message.
 
+## Helper agent
+
+When a question needs many file reads, the main agent can call `ask_helper(question)`
+(`helper_agent.py`). The helper starts a fresh conversation with the question and the repo context,
+using the same model, and gets only `list_files`, `search` and `read_file`: it cannot edit, run
+commands, save notes, load skills or ask another helper. It has its own budget of 8 tool calls per
+question (`helper_max_tool_calls`); when they run out it gets one last turn to answer. Its answer is
+cut to 1,500 characters and labelled "not checked", so its reads never enter the main history.
+Each question costs one call from the main 30-call budget, and a run may ask at most 2
+(`helper_max_questions`). A failed helper (model error, no answer, calls used up) comes back to the
+main agent as a tool error; the run goes on. `ask_helper` stays in the tool list after the limit is
+reached (it then returns an error), because Gemini needs every tool in the history to stay declared.
+
 ## Safety boundaries
 
 - **Inside the repo only:** every path is resolved (symlinks followed) and must stay under the repo
@@ -87,8 +101,9 @@ notes from what it read, they could carry injected text into later runs, so they
 - **User work:** refuses to start on uncommitted or untracked changes; never stashes; works on its
   own branch; commits only there.
 - **Secrets:** the key comes from the environment only; logs, report and patch are redacted.
-- **Bounded:** 30 tool calls, 3 repair attempts, 3 history summaries, timeouts on commands and
-  model requests.
+- **Bounded:** 30 tool calls (a helper question counts as one), at most 2 helper questions of
+  8 read-only calls each, 3 repair attempts, 3 history summaries, timeouts on commands and model
+  requests.
 - **Instructions:** skills are read only from the agent's own folder. Repo notes are model-written,
   capped and labelled as unchecked; secret-looking notes are refused.
 
@@ -127,6 +142,7 @@ relates to the task, and otherwise to make no edits and say why. A round without
 | `context.py` | Clearing old tool results, summary request, token estimate |
 | `skills.py` | Reads and checks skill folders, formats the skill list |
 | `memory.py` | Per-repo notes file: path, saving with limits, formatting for the model |
+| `helper_agent.py` | Read-only helper conversation behind `ask_helper` |
 | `verifier.py` | Baseline, failure parsing, comparison |
 | `reporter.py` | Evidence-only report with an "Unresolved issues" section |
 | `run_log.py` | Redacted JSONL events and a readable log |

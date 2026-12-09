@@ -191,7 +191,7 @@ def test_plan_edit_and_passing_tests(make_loop, repo):
 def test_plan_phase_offers_read_only_tools(make_loop):
     loop, client, _ = make_loop([reply(plan()), reply(call("edit_file", **FIX)), reply(text="done")])
     loop.run("fix add")
-    assert client.requests[0]["tools"] == ["list_files", "search", "read_file", "submit_plan"]
+    assert client.requests[0]["tools"] == ["list_files", "search", "read_file", "ask_helper", "submit_plan"]
     assert "edit_file" in client.requests[1]["tools"]
     assert "submit_plan" not in client.requests[1]["tools"]
 
@@ -356,6 +356,42 @@ def test_summary_keeps_the_skill_list_and_names_loaded_skills(make_loop):
     resume_text = client.requests[2]["messages"][0].text
     assert "- fix-it: How to fix it." in resume_text
     assert "Skills you loaded (load again if you still need them): fix-it" in resume_text
+
+
+def test_helper_question_costs_one_main_call_and_keeps_its_reads_out(make_loop):
+    loop, client, _ = make_loop([
+        reply(call("ask_helper", question="What does add do?")),
+        reply(call("read_file", path="calc.py")),  # helper
+        reply(text="add subtracts in calc.py."),  # helper's answer
+        reply(plan()),
+        reply(call("edit_file", **FIX)),
+        reply(text="done"),
+    ])
+    result = loop.run("fix add")
+
+    assert result.status == "done"
+    assert result.tool_calls_used == 2  # ask_helper + edit_file; the helper's read is not counted
+    helper_reply = client.requests[3]["messages"][-1]
+    assert helper_reply.tool_name == "ask_helper"
+    assert "add subtracts in calc.py." in helper_reply.text
+    for message in client.requests[3]["messages"]:
+        assert "return a - b" not in message.text  # the helper's file read never entered the main history
+
+
+def test_helper_limit_is_enforced_without_calling_the_model(make_loop):
+    loop, client, _ = make_loop([
+        reply(call("ask_helper", question="q1"), call("ask_helper", question="q2")),
+        reply(text="helper answer"),  # helper, first question only
+        reply(plan()),
+        reply(call("edit_file", **FIX)),
+        reply(text="done"),
+    ], helper_max_questions=1)
+    result = loop.run("fix add")
+
+    assert result.status == "done"
+    second = client.requests[2]["messages"][-1]
+    assert second.is_error
+    assert "helper limit reached (1 per run)" in second.text
 
 
 def test_text_plan_without_submit_plan_still_moves_on(make_loop):

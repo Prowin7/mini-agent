@@ -79,7 +79,8 @@ Secrets (the configured key and key-shaped strings) are redacted before anything
 ## Cost
 
 Small. The two sample runs used about 6.9k input / 0.5k output tokens and 5.8k input / 1.7k output
-tokens. Budgets cap a run at 30 tool calls and 3 repair attempts.
+tokens. Budgets cap a run at 30 tool calls and 3 repair attempts, plus at most 2 read-only helper
+questions of up to 8 reads each.
 
 ## Tests
 

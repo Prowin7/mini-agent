@@ -24,6 +24,7 @@ Status: design only. Decisions recorded 2026-12-09 (see Section 5).
 | 14 | Summarizing a too-big history | **A/A/A**: trigger on last reply's `input_tokens` > 50k (chars/4 estimate if 0); model summary + agent-tracked facts; whole history replaced by one user message; max 3 per run (Config fields only) |
 | 15 | Skills | **A/A/yes/A**: agent's own `mini_agent/skills/<name>/SKILL.md` only (header `name` + `description`); start message lists name + description; read-only `load_skill` in every phase, counted in the budget; after a summary, loaded skill names listed as facts |
 | 16 | Repo memory | **A**: `memory/<folder>-<path hash>.md` in the agent's folder (gitignored); `save_note` in edit/repair only, counted in the budget, saved at once; max 3 notes per run, newest 10 kept and shown; one line, 200 chars, secrets refused; shown labelled as unchecked |
+| 17 | Helper agent | `ask_helper(question)`: fresh read-only conversation (list_files, search, read_file); costs 1 main call, own 8 calls inside; max 2 per run; answer cut to 1,500 chars, labelled unchecked; failures return as tool errors |
 
 ---
 
@@ -51,6 +52,7 @@ mini_agent/
   context.py        keeps the history sent to the model small
   skills.py         reads skill folders (skills/<name>/SKILL.md)
   memory.py         per-repo notes saved between runs (memory/, outside the repo)
+  helper_agent.py   read-only helper that answers one question (ask_helper)
   verifier.py       baseline vs after-change test comparison
   run_log.py        readable execution log
   reporter.py       final summary
@@ -345,6 +347,16 @@ Not yet confirmed against the real Gemini API: the summary request is a user mes
 | When notes may be saved | edit and repair phases only (`save_note` not offered while planning) | every phase |
 | Limits | 3 new notes per run; newest 10 kept and all shown; one line, 200 chars; secret-looking notes refused | larger file, show a subset |
 | How shown | first message and summary message, labelled "may be outdated, not checked; the code wins" | as plain instructions (notes are model-written from repo text, so a prompt-injection path) |
+
+### Decision 17: Helper agent
+
+| Question | Chosen | Alternative |
+|---|---|---|
+| Tools | `list_files`, `search`, `read_file` only; fresh history with the question + repo context | share the main history (defeats the point) |
+| Budget | each question costs 1 main call; the helper has its own 8 calls; max 2 questions per run | helper calls drawn from the main 30 |
+| Answer | text cut to 1,500 chars, labelled "not checked"; the main agent reads files itself before editing | trusted as fact |
+| Failure | model error, no answer or calls used up → tool error to the main agent; run continues | stop the run |
+| Tool list | `ask_helper` stays offered after the limit (returns an error), so declared tools never change mid-run (Gemini) | drop it from the list |
 
 ---
 

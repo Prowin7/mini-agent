@@ -152,3 +152,11 @@
 - `mini_agent/memory.py` (`RepoMemory`, `memory_path`, `format_notes`); `SAVE_NOTE_SPEC` in `tools.py` (offered only when memory is on); `run_agent(memory_dir=...)` for tests.
 - 12 new tests incl. two real runs on one repo; 239 passing.
 - Docs: memory section in `submission/ARCHITECTURE.md`, Decision 16 in `notes/architecture.md`.
+
+### Step 16: helper agent (done)
+- Decisions: `ask_helper(question)` costs 1 main tool call; the helper gets a fresh conversation, only `list_files`/`search`/`read_file`, its own 8 calls (one last turn to answer when they run out), max 2 questions per run; answer cut to 1,500 chars and labelled not checked; failures are tool errors, the run continues. Config: `helper_max_questions`, `helper_max_tool_calls`, `helper_answer_chars`.
+- `mini_agent/helper_agent.py` (`run_helper`, `ASK_HELPER_SPEC`); `AgentLoop.ask_helper`. Helper steps logged under phase `helper`.
+- `ask_helper` stays in the tool list after the limit (returns an error): removing a tool mid-run could make Gemini reject history that calls it.
+- Changed existing test: plan-phase tool list now includes `ask_helper` (on by default).
+- Docs: README budget line, `submission/ARCHITECTURE.md` helper section, Decision 17 in `notes/architecture.md`.
+- 8 new tests; 247 passing.
