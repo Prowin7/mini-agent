@@ -352,3 +352,8 @@ mini-agent/
 9. `verifier` + repair loop
 10. `reporter`
 11. README, sample run, patch, limitation note
+
+### Changes after real runs
+- Model calls: 120s request timeout; 503/429 retried twice (2s, 5s waits), each retry logged.
+- Decision 8b amended: if the run changes nothing, switch back to the starting branch and delete the empty agent branch. Otherwise the agent still never switches back.
+

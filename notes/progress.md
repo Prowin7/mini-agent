@@ -111,3 +111,9 @@
 - 7 new tests; 184 passing.
 - Added "Unresolved issues" (last section): failing tests from the last run (new vs old, or exit code if names unreadable), changed files with no test run after them, early stops (budget/refused/error), unanswered questions. 190 passing.
 - Next: README, sample run, starter-repo patch, limitation note.
+
+### Fixes from real runs (sample-repo)
+- First run hung on the first Gemini call (no request timeout). Added `model_timeout_seconds=120` (SDK `HttpOptions.timeout`); timeouts and connection errors become `LLMError` (catches httpx2 or httpx, whichever the SDK uses).
+- Second run got Gemini `503 UNAVAILABLE` (high demand). Added retry: 503/429 retried twice, waiting 2s then 5s; each retry is logged.
+- Decision 8b changed: a run that changes nothing switches back to the starting branch and deletes the empty agent branch (`-d`; refuses if it has commits or uncommitted changes). Report says so.
+- 202 tests passing.
