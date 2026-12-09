@@ -6,8 +6,9 @@ never switch back to the starting branch, commit only on the agent branch.
 
 import re
 import subprocess
-from dataclasses import dataclass
 from pathlib import Path
+
+from mini_agent.models import GitSnapshot
 
 BLOCKED_DIR_NAME = ".git"
 GIT_TIMEOUT_SECONDS = 30
@@ -20,12 +21,6 @@ FALLBACK_SLUG = "task"
 
 class WorkspaceError(Exception):
     """Raised when a path or the repository state is not allowed."""
-
-
-@dataclass(frozen=True)
-class GitSnapshot:
-    branch: str
-    head_commit: str
 
 
 def is_secret_file(name):

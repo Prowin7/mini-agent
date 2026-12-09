@@ -9,9 +9,9 @@ import shlex
 import signal
 import subprocess
 import time
-from dataclasses import dataclass
 
 from mini_agent.config import PROVIDER_KEY_VARS
+from mini_agent.models import CommandResult
 
 # Gemini's key var is still undecided, so strip both names it may use.
 EXTRA_SECRET_VARS = ["GEMINI_API_KEY", "GOOGLE_API_KEY"]
@@ -19,17 +19,6 @@ EXTRA_SECRET_VARS = ["GEMINI_API_KEY", "GOOGLE_API_KEY"]
 
 class CommandNotAllowed(Exception):
     """Raised when a command is not on the allowlist or cannot be parsed."""
-
-
-@dataclass(frozen=True)
-class CommandResult:
-    command: str
-    exit_code: int | None  # None when the command never ran or was killed
-    stdout: str
-    stderr: str
-    duration_seconds: float
-    timed_out: bool
-    error: str = ""  # set when the command could not start (e.g. not installed)
 
 
 def parse_command(command):
