@@ -217,6 +217,21 @@ def test_changed_files_and_diff_since_start(repo):
     assert diff_text.endswith("\n")
 
 
+def test_diff_is_a_patch_that_applies(repo, tmp_path):
+    # A blank context line at the end of a hunk is a single space; trimming it corrupts the patch.
+    (repo / "app.py").write_text("a = 1\n\n\n\nb = 2\n")
+    git(repo, "commit", "-am", "more lines")
+    workspace = Workspace(repo)
+    start = git_output(repo, "rev-parse", "HEAD")
+    workspace.create_agent_branch("edit middle")
+    (repo / "app.py").write_text("a = 10\n\n\n\nb = 2\n")
+    workspace.commit_all("agent change")
+
+    patch_path = tmp_path / "change.patch"
+    patch_path.write_text(workspace.diff(start))
+    subprocess.run(["git", "apply", "--check", "-R", str(patch_path)], cwd=repo, check=True, capture_output=True)
+
+
 def test_no_changes_gives_empty_diff(repo):
     workspace = Workspace(repo)
     start = git_output(repo, "rev-parse", "HEAD")

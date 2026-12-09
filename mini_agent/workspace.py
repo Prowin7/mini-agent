@@ -178,14 +178,14 @@ class Workspace:
         return changes
 
     def diff(self, base_commit):
-        """Full diff from base_commit to HEAD, as a patch."""
-        diff_text = self.run_git(["diff", base_commit, "HEAD"])
-        if diff_text:
-            diff_text += "\n"
-        return diff_text
+        """Full diff from base_commit to HEAD, exactly as git prints it, so it applies as a patch."""
+        return self.run_git(["diff", base_commit, "HEAD"], strip=False)
 
-    def run_git(self, args):
-        """Run one git command in the repo and return trimmed stdout. Callers pass fixed commands only."""
+    def run_git(self, args, strip=True):
+        """Run one git command in the repo and return stdout (trimmed unless strip=False).
+
+        Callers pass fixed commands only. Patches must not be trimmed: a trailing space is part of a diff line.
+        """
         try:
             result = subprocess.run(
                 ["git", *args],
@@ -201,7 +201,9 @@ class Workspace:
 
         if result.returncode != 0:
             raise WorkspaceError(f"git {' '.join(args)} failed: {result.stderr.strip()}")
-        return result.stdout.strip()
+        if strip:
+            return result.stdout.strip()
+        return result.stdout
 
 
 def path_from_status_line(line):
