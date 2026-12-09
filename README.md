@@ -76,11 +76,34 @@ Everything goes to `logs/` in this folder (never into the target repo), one set 
 
 Secrets (the configured key and key-shaped strings) are redacted before anything is written.
 
+## Context features
+
+Five features keep what the model sees small and useful. Each one shows up in the log.
+
+1. **Clearing old tool results.** Before each model call, tool results older than the last 6 and
+   longer than 200 characters are swapped for a one-line placeholder ("call the tool again if you
+   need it"). The log says how many were cleared.
+2. **Summaries.** If the conversation still grows past 50k input tokens, the model writes a short
+   summary and the whole history is replaced by one message: the task, that summary, and facts the
+   agent tracked itself (plan, edited files, test results). At most 3 per run.
+3. **Skills.** Short how-to notes in `mini_agent/skills/<name>/SKILL.md`. The model sees their names
+   and one-line descriptions at the start and opens one with `load_skill` when it fits.
+4. **Repo memory.** While editing, the model can save up to 3 one-line notes about the repo with
+   `save_note`. The next run on the same repo shows the newest 10, marked as unchecked. Notes live in
+   this folder's `memory/` (gitignored), never in the target repo.
+5. **Helper agent.** For a question that needs many file reads, the model calls `ask_helper`. A
+   read-only helper (list, search, read; 8 calls) answers in a fresh conversation and only its short
+   answer comes back, so the reads never fill the main history. At most 2 per run.
+
+All limits are fields in `mini_agent/config.py`. To see every feature on a small repo, use
+`submission/sample-runs/run_demo.py`, which runs the agent with low limits.
+
 ## Cost
 
 Small. The two sample runs used about 6.9k input / 0.5k output tokens and 5.8k input / 1.7k output
 tokens. Budgets cap a run at 30 tool calls and 3 repair attempts, plus at most 2 read-only helper
-questions of up to 8 reads each.
+questions of up to 8 reads each. Gemini's free tier allows only about 20 requests a day, which a
+single run can use up.
 
 ## Tests
 
@@ -88,7 +111,7 @@ questions of up to 8 reads each.
 python -m pytest -q
 ```
 
-203 tests, no network: the model is replaced by a scripted fake, and git work happens in temporary
+247 tests, no network: the model is replaced by a scripted fake, and git work happens in temporary
 repositories.
 
 ## Submission contents
@@ -99,7 +122,7 @@ repositories.
 | `tests/` | Agent tests |
 | `submission/ARCHITECTURE.md` | Short architecture note |
 | `submission/LIMITATION.md` | A failure met during real runs, and improvements |
-| `submission/sample-runs/` | Real execution logs and the final report of a run |
+| `submission/sample-runs/` | Real execution logs, the final report of a run, and `run_demo.py` |
 | `submission/target-repo.patch` | What the agent changed in the target repo (kept apart from the agent code) |
 | `notes/architecture.md` | Full design record with every decision and its options |
 | `notes/progress.md` | Step-by-step build log |

@@ -165,4 +165,7 @@
 - Clearing is now logged: one info line when the number of cleared tool results goes up (resets after a summary). Test asserts it logs 1, then 2, not every call.
 - `submission/sample-runs/run_demo.py`: runs the agent with low limits (keep 2 results, summarize at 5k tokens, 1 summary) so a small repo shows every feature.
 - First real demo run (2026-12-10) stopped by Gemini free-tier daily quota (429, 20 requests/day) after `load_skill` x2 and the start of a helper question. It left `../sample-repo` on an empty branch `agent/fix-subtract-so-it-returns-a`.
-- Next: rerun when quota resets, save runs 3-4, README section on the five features.
+- Cleaned up: `../sample-repo` back on `master`, empty branch deleted (it had no commits).
+- Finding: a 429 for the *daily* quota is retried like a short rate limit (2s, 5s), which cannot help. Not fixed yet.
+- Docs: README "Context features" section (the five features, simply), test count 247, free-tier note; `sample-runs/README.md` demo-script section; ARCHITECTURE notes the clearing log line.
+- Next: rerun when quota resets, save runs 3-4 into `submission/sample-runs/`.

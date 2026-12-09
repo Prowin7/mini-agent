@@ -49,7 +49,8 @@ Two steps in `context.py` and `agent_loop.py`, both before each model call:
 1. **Clear old tool results.** On a copy of the history, tool results older than the last 6
    (`keep_recent_tool_results`) and longer than 200 characters become a one-line placeholder that
    tells the model to call the tool again. `submit_plan` (carries the edit instructions) and
-   `load_skill` results are never cleared. The loop's own history stays full.
+   `load_skill` results are never cleared. The loop's own history stays full. The log gets one line
+   each time the number of cleared results goes up.
 2. **Summarize when still too big.** If the last reply used more than 50k input tokens
    (`summarize_at_input_tokens`; a characters/4 estimate when the provider gives no count), the model
    writes a short summary with no tools, and the whole history is replaced by one message: task, repo

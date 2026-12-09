@@ -25,3 +25,12 @@ execution log; each `.jsonl` holds the same events with full command output.
 - The report links to the patch in `logs/`; that copy was written by an older build with a
   whitespace bug and does not apply. Use `../target-repo.patch` (made with `git diff`).
 - See `../LIMITATION.md` for what this run taught me.
+
+## Demo script: `run_demo.py`
+
+Runs the agent with low limits (keep 2 tool results, summarize at 5k tokens, 1 summary) so a small
+repo shows all five context features in the log. Usage is in the file.
+
+Not yet recorded: the first demo run (2026-12-10) hit Gemini's free-tier limit of 20 requests a day
+after loading two skills and starting a helper question. Runs 3 and 4 (one saving a note, the next
+showing it) will be added when the quota resets.
