@@ -13,6 +13,7 @@ MODEL_ENV_VAR = "MINI_AGENT_MODEL"
 
 # Each provider's own standard API key variable, as its SDK expects.
 PROVIDER_KEY_VARS = {
+    "gemini": "GEMINI_API_KEY",
     "anthropic": "ANTHROPIC_API_KEY",
     "openai": "OPENAI_API_KEY",
 }

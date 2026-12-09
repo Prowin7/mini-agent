@@ -1,2 +1,5 @@
 python-dotenv>=1.0
 pytest>=8.0
+
+# Model SDK: install only the one for your MINI_AGENT_PROVIDER.
+#   gemini:  pip install google-genai

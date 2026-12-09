@@ -13,8 +13,8 @@ import time
 from mini_agent.config import PROVIDER_KEY_VARS
 from mini_agent.models import CommandResult
 
-# Gemini's key var is still undecided, so strip both names it may use.
-EXTRA_SECRET_VARS = ["GEMINI_API_KEY", "GOOGLE_API_KEY"]
+# The Gemini SDK also reads GOOGLE_API_KEY, so strip it too.
+EXTRA_SECRET_VARS = ["GOOGLE_API_KEY"]
 
 
 class CommandNotAllowed(Exception):

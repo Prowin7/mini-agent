@@ -57,3 +57,42 @@ class ToolResult:
     output: str  # what the model sees (already truncated)
     truncated: bool = False
     command_result: CommandResult | None = None  # full evidence, set only by run_command
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    """One tool call the model asked for. Produced by llm_client, executed by tools."""
+
+    id: str
+    name: str
+    arguments: dict
+
+
+@dataclass(frozen=True)
+class Message:
+    """One conversation entry in a provider-neutral shape. agent_loop keeps the list; llm_client translates it.
+
+    role "user":      text from us
+    role "assistant": the model's reply (text and/or tool_calls)
+    role "tool":      the result of one tool call (tool_call_id, tool_name, text, is_error)
+    """
+
+    role: str
+    text: str = ""
+    tool_calls: tuple = ()
+    tool_call_id: str = ""
+    tool_name: str = ""
+    is_error: bool = False
+    raw: object = None  # provider's own reply object, sent back unchanged (keeps thinking signatures)
+
+
+@dataclass(frozen=True)
+class ChatResponse:
+    """One model reply. Produced by llm_client."""
+
+    text: str
+    tool_calls: tuple  # of ToolCall
+    stop_reason: str  # "end_turn", "tool_use", "max_tokens", "refusal" or "other"
+    input_tokens: int
+    output_tokens: int
+    raw: object = None  # provider's own reply object, for Message.raw
