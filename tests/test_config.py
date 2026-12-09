@@ -74,3 +74,8 @@ def test_key_from_other_provider_is_not_used():
 def test_key_not_in_repr():
     config = load_config(valid_env())
     assert FAKE_KEY not in repr(config)
+
+
+def test_allowed_commands_are_the_fixed_list():
+    config = load_config(valid_env())
+    assert config.allowed_commands == ("pytest", "python -m pytest", "python3 -m pytest", "npm test")

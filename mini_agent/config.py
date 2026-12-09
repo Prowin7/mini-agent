@@ -28,6 +28,14 @@ MAX_REPAIR_ATTEMPTS = 3
 COMMAND_TIMEOUT_SECONDS = 120
 MAX_OUTPUT_CHARS = 10_000
 
+# The only commands the agent may ever run (exact match, no extra arguments).
+ALLOWED_COMMANDS = (
+    "pytest",
+    "python -m pytest",
+    "python3 -m pytest",
+    "npm test",
+)
+
 
 @dataclass(frozen=True)
 class Config:
@@ -38,6 +46,7 @@ class Config:
     max_repair_attempts: int = MAX_REPAIR_ATTEMPTS
     command_timeout_seconds: int = COMMAND_TIMEOUT_SECONDS
     max_output_chars: int = MAX_OUTPUT_CHARS
+    allowed_commands: tuple = ALLOWED_COMMANDS
 
 
 def load_env_file():
