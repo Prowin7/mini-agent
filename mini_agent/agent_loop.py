@@ -8,7 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from mini_agent.command_runner import CommandNotAllowed, CommandRunner
-from mini_agent.context import clear_old_tool_results
+from mini_agent.context import SUMMARY_REQUEST, clear_old_tool_results, estimate_tokens
 from mini_agent.llm_client import LLMError, assistant_message, create_client
 from mini_agent.models import Message, RunResult, ToolSpec
 from mini_agent.reporter import build_report
@@ -38,6 +38,19 @@ ERROR = "error"
 # How one conversation phase ended (besides BUDGET_EXHAUSTED, REFUSED, ERROR).
 PHASE_ENDED = "phase_ended"  # the model replied without tool calls
 PLAN_SUBMITTED = "plan_submitted"
+
+# What to do next, given in the message that replaces a history that got too big.
+RESUME_INSTRUCTIONS = {
+    PLAN: "Continue PHASE 1: EXPLORE AND PLAN (read-only), then call submit_plan once.",
+    EDIT: (
+        "Continue PHASE 2: EDIT with edit_file and write_file. "
+        "When done, reply with a short summary and no tool calls."
+    ),
+    REPAIR: (
+        "Continue fixing the failing tests; fix only failures related to the task. When done, or if nothing "
+        "related is left, reply with a short summary (say which failures are unrelated) and no tool calls."
+    ),
+}
 
 STOPPING_OUTCOMES = [BUDGET_EXHAUSTED, REFUSED, ERROR]
 EDIT_TOOLS = ["edit_file", "write_file"]
@@ -192,8 +205,14 @@ class AgentLoop:
         self.questions_and_answers = []
         self.model_summary = ""
         self.error = ""
+        self.task = ""
+        self.answers_text = ""
+        self.edited_files = []
+        self.last_input_tokens = 0
+        self.summaries_done = 0
 
     def run(self, task):
+        self.task = task
         self.messages.append(Message(role="user", text=self.first_message(task)))
         outcome = self.converse(PLAN)
         if outcome in STOPPING_OUTCOMES:
@@ -203,11 +222,11 @@ class AgentLoop:
             self.plan = read_plan({"summary": self.model_summary})
         self.log.event("plan", PLAN, self.plan["summary"][:200], body=format_plan(self.plan), data={"plan": self.plan})
 
-        answers_text = self.handle_questions()
+        self.answers_text = self.handle_questions()
         self.choose_test_command()
         if self.test_command:
             self.baseline = self.verifier.run(self.test_command, BASELINE)  # before any edit
-        edit_text = self.edit_instructions(answers_text)
+        edit_text = self.edit_instructions(self.answers_text)
         if self.plan_call is not None:
             self.messages.append(tool_message(self.plan_call, edit_text, is_error=False))
         else:
@@ -260,6 +279,10 @@ class AgentLoop:
             specs.append(SUBMIT_PLAN_SPEC)
 
         while True:
+            if self.history_too_big():
+                summary_outcome = self.summarize_history(phase, specs)
+                if summary_outcome is not None:
+                    return summary_outcome
             try:
                 messages_to_send = clear_old_tool_results(self.messages, self.config.keep_recent_tool_results)
                 response = self.client.chat(SYSTEM_PROMPT, messages_to_send, specs)
@@ -268,6 +291,7 @@ class AgentLoop:
                 self.log.event("error", phase, f"model call failed: {error}")
                 return ERROR
             self.log.model_reply(phase, response)
+            self.last_input_tokens = response.input_tokens
             self.messages.append(assistant_message(response))
 
             if response.stop_reason == "refusal":
@@ -295,6 +319,8 @@ class AgentLoop:
                 result = self.tools.execute(call.name, call.arguments, plan_phase)
                 if result.ok and call.name in EDIT_TOOLS:
                     self.edit_count += 1
+                    if call.arguments["path"] not in self.edited_files:
+                        self.edited_files.append(call.arguments["path"])
                 self.log.tool_call(phase, call, result)
                 self.messages.append(tool_message(call, result.output, is_error=not result.ok))
 
@@ -302,6 +328,74 @@ class AgentLoop:
                 self.plan_call = plan_call
                 self.plan = read_plan(plan_call.arguments)
                 return PLAN_SUBMITTED
+
+    # --- summarizing a history that got too big ---
+
+    def history_too_big(self):
+        if self.summaries_done >= self.config.max_summaries:
+            return False
+        tokens = self.last_input_tokens
+        if tokens == 0:
+            tokens = estimate_tokens(self.messages)  # no count from the provider, or the history was just replaced
+        return tokens > self.config.summarize_at_input_tokens
+
+    def summarize_history(self, phase, specs):
+        """Replace the whole history with one message built around the model's summary. Returns ERROR or None.
+
+        Replaced whole, because cutting it partway could split a tool call from its result.
+        """
+        request = clear_old_tool_results(self.messages, self.config.keep_recent_tool_results)
+        request.append(Message(role="user", text=SUMMARY_REQUEST))
+        try:
+            # Same tools as before, so the provider accepts the tool calls already in the history.
+            response = self.client.chat(SYSTEM_PROMPT, request, specs)
+        except LLMError as error:
+            self.error = str(error)
+            self.log.event("error", phase, f"model call for the summary failed: {error}")
+            return ERROR
+        self.log.model_reply(phase, response)
+
+        self.summaries_done += 1
+        resume_text = self.resume_text(phase, response.text.strip())
+        summary_count = f"{self.summaries_done} of {self.config.max_summaries}"
+        self.log.event("summary", phase, f"history replaced by summary {summary_count}", body=resume_text)
+        self.messages = [Message(role="user", text=resume_text)]
+        self.last_input_tokens = 0
+        return None
+
+    def resume_text(self, phase, model_summary):
+        """Task, repo, the model's summary, facts the agent checked itself, and what to do next."""
+        lines = [
+            f"Task: {self.task}",
+            "",
+            format_repo_context(self.context, self.config.max_output_chars),
+            "",
+            "The earlier conversation was replaced by this summary to save space.",
+            "Earlier file contents are gone: read a file again before editing it.",
+            "",
+            "Your own summary of the work so far (not checked by the agent):",
+            model_summary or "(none written)",
+            "",
+            "Facts recorded by the agent:",
+        ]
+        if self.plan.get("summary"):
+            lines.append(f"- Plan: {self.plan['summary']} Steps: {'; '.join(self.plan['steps'])}")
+        if self.answers_text:
+            lines.append(self.answers_text)
+        lines.append(f"- Files edited so far: {', '.join(self.edited_files) or 'none'}")
+        if self.baseline is not None:
+            lines.append(f"- Tests before any edit ({self.test_command}): {describe_outcome(self.baseline)}")
+        if self.comparison is not None:
+            lines.append(f"- Last test run, compared with before: {describe_comparison(self.comparison)}")
+        if self.repair_attempts:
+            lines.append(f"- Repair attempt {self.repair_attempts} of {self.config.max_repair_attempts}.")
+        lines.append("")
+        lines.append(RESUME_INSTRUCTIONS[phase])
+        if phase == PLAN:
+            lines.append(self.test_command_hint())
+            lines.append(self.questions_hint())
+        lines.append(f"Tool calls left: {self.tool_calls_left()}.")
+        return "\n".join(lines)
 
     # --- plan follow-up ---
 

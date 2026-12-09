@@ -1,5 +1,5 @@
-from mini_agent.context import cleared_text, clear_old_tool_results
-from mini_agent.models import Message
+from mini_agent.context import cleared_text, clear_old_tool_results, estimate_tokens
+from mini_agent.models import Message, ToolCall
 
 LONG = "x" * 201
 SHORT = "y" * 200
@@ -76,3 +76,11 @@ def test_cleared_message_keeps_its_call_id_and_error_flag():
     assert trimmed[0].tool_call_id == "abc"
     assert trimmed[0].tool_name == "run_command"
     assert trimmed[0].is_error is True
+
+
+def test_estimate_tokens_counts_text_and_tool_arguments():
+    call = ToolCall(id="1", name="read_file", arguments={"path": "a.py"})
+    messages = [Message(role="user", text="x" * 40), Message(role="assistant", tool_calls=(call,))]
+    expected = (40 + len(str({"path": "a.py"}))) // 4
+    assert estimate_tokens(messages) == expected
+

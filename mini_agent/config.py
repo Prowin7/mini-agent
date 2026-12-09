@@ -30,6 +30,8 @@ COMMAND_TIMEOUT_SECONDS = 120
 MODEL_TIMEOUT_SECONDS = 120  # one model request; a hung API call must not block the run forever
 MAX_OUTPUT_CHARS = 10_000
 KEEP_RECENT_TOOL_RESULTS = 6  # older large tool results are cleared before each model call
+SUMMARIZE_AT_INPUT_TOKENS = 50_000  # above this, the history is replaced by a summary
+MAX_SUMMARIES = 3  # per run
 
 # The only commands the agent may ever run (exact match, no extra arguments).
 ALLOWED_COMMANDS = (
@@ -51,6 +53,8 @@ class Config:
     model_timeout_seconds: int = MODEL_TIMEOUT_SECONDS
     max_output_chars: int = MAX_OUTPUT_CHARS
     keep_recent_tool_results: int = KEEP_RECENT_TOOL_RESULTS
+    summarize_at_input_tokens: int = SUMMARIZE_AT_INPUT_TOKENS
+    max_summaries: int = MAX_SUMMARIES
     allowed_commands: tuple = ALLOWED_COMMANDS
 
 

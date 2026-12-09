@@ -1,6 +1,7 @@
-"""Keeps the history sent to the model small by clearing the text of old, large tool results.
+"""Keeps the history sent to the model small.
 
-Works on a copy: the caller's message list is never changed, so logs and debugging keep everything.
+Two ways: clear the text of old, large tool results (on a copy, before every call), and, when the
+history is still too big, replace it with one message built from the model's summary and the agent's facts.
 """
 
 from dataclasses import replace
@@ -42,3 +43,23 @@ def clear_old_tool_results(messages, keep_recent=KEEP_RECENT_TOOL_RESULTS, min_c
             continue
         trimmed[position] = replace(message, text=cleared_text(message.tool_name))
     return trimmed
+
+
+CHARS_PER_TOKEN = 4  # rough guess, used only when the provider reports no token count
+
+SUMMARY_REQUEST = """The conversation is too long and will be replaced by your summary. Do not call any tools.
+In at most 200 words, write down:
+- what you learned about the code: files, functions and lines that matter for the task
+- what you changed so far
+- what is left to do
+- anything you were unsure about"""
+
+
+def estimate_tokens(messages):
+    total_chars = 0
+    for message in messages:
+        total_chars += len(message.text)
+        for call in message.tool_calls:
+            total_chars += len(str(call.arguments))
+    return total_chars // CHARS_PER_TOKEN
+

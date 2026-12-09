@@ -129,3 +129,11 @@
 - Never cleared: `load_skill` (no such tool yet; protected ahead of time) and `submit_plan` (its reply carries the edit instructions).
 - Wired into `AgentLoop.converse`. 6 new tests in `tests/test_context.py`; 209 passing.
 - Follow-up: the "keep last 6" number is now `Config.keep_recent_tool_results` (default 6, Config field only, like the other budgets). Added a full-loop test (`test_old_large_tool_results_are_cleared_in_the_loop`): with keep=1 an old large `read_file` result is cleared in what the model gets, short and recent ones are kept, the old `submit_plan` reply stays, and `loop.messages` keeps the full text. 210 passing.
+
+### Step 13: summarize a history that got too big (done)
+- Decisions: trigger on the last reply's `input_tokens` (chars/4 estimate when 0); history replaced whole by one user message (task, repo context, model summary labelled "not checked", agent facts, phase instructions, tool calls left); limits are Config fields `summarize_at_input_tokens=50_000`, `max_summaries=3`.
+- Summary call sends the same tools (so the provider accepts the tool calls in history) and asks for none; tool calls in its reply are ignored. Not counted toward the tool budget. A failed summary call ends the run as `error`.
+- Facts: plan and steps, user answers, edited files, test command, baseline, last comparison, repair attempt, tool calls used.
+- Simplified after review: `context.py` holds only `SUMMARY_REQUEST` and `estimate_tokens`; the loop has `history_too_big`, `summarize_history`, `resume_text` and a one-line next step per phase (`RESUME_INSTRUCTIONS`). Dropped the cap-reached log flag and the separate facts/instructions methods. Full history is gone from `loop.messages` after a summary; the log keeps every reply, tool call and the resume text.
+- Not verified against real Gemini: the summary request is a user message right after tool results.
+- 5 new tests; 215 passing.

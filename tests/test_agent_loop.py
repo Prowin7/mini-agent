@@ -2,6 +2,7 @@ import io
 import shlex
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -10,9 +11,9 @@ from mini_agent import agent_loop
 from mini_agent.agent_loop import AgentLoop, run_agent
 from mini_agent.command_runner import CommandRunner
 from mini_agent.config import Config
-from mini_agent.context import cleared_text
+from mini_agent.context import SUMMARY_REQUEST, cleared_text
 from mini_agent.llm_client import LLMError
-from mini_agent.models import ChatResponse, RepoContext, ToolCall
+from mini_agent.models import ChatResponse, Message, RepoContext, ToolCall
 from mini_agent.repo_inspector import DETECTED, PICK_FROM_LIST, SUGGEST_AND_CONFIRM
 from mini_agent.run_log import RunLog
 from mini_agent.tools import Tools
@@ -249,6 +250,73 @@ def test_old_large_tool_results_are_cleared_in_the_loop(make_loop):
         if message.role == "tool" and message.tool_name == "read_file":
             full_history.append(message)
     assert "failures" in full_history[0].text  # the loop's own history keeps everything
+
+
+def big(chat_response):
+    """The same reply, reporting enough input tokens to go over a summary limit of 1000."""
+    return replace(chat_response, input_tokens=5000)
+
+
+def test_big_history_is_replaced_by_a_summary(make_loop):
+    loop, client, _ = make_loop([
+        big(reply(call("read_file", path="calc.py"))),
+        reply(text="add in calc.py subtracts; change - to +."),  # the summary
+        reply(plan()),
+        reply(call("edit_file", **FIX)),
+        reply(text="done"),
+    ], summarize_at_input_tokens=1000)
+    result = loop.run("fix add")
+
+    assert result.status == "done"
+    assert loop.summaries_done == 1
+    assert last_text(client.requests[1]) == SUMMARY_REQUEST
+
+    after_summary = client.requests[2]["messages"]
+    assert len(after_summary) == 1
+    assert after_summary[0].role == "user"
+    assert "Task: fix add" in after_summary[0].text
+    assert "add in calc.py subtracts" in after_summary[0].text
+    assert "PHASE 1" in after_summary[0].text
+
+
+def test_summary_in_edit_phase_carries_facts_and_stops_at_the_cap(make_loop):
+    loop, client, _ = make_loop([
+        reply(plan()),
+        big(reply(call("edit_file", **FIX))),
+        reply(text="changed add"),  # the summary
+        big(reply(call("read_file", path="calc.py"))),
+        reply(text="done"),
+    ], summarize_at_input_tokens=1000, max_summaries=1)
+    result = loop.run("fix add")
+
+    assert result.status == "done"
+    assert len(client.requests) == 5  # no second summary: the cap of 1 is reached
+
+    resume_text = client.requests[3]["messages"][0].text
+    assert "Plan: Fix add in calc.py" in resume_text
+    assert "Files edited so far: calc.py" in resume_text
+    assert "Tests before any edit" in resume_text
+    assert "PHASE 2: EDIT" in resume_text
+    assert last_text(client.requests[4]) != SUMMARY_REQUEST
+
+
+def test_failed_summary_call_stops_the_run(make_loop):
+    loop, client, _ = make_loop([
+        big(reply(call("read_file", path="calc.py"))),
+        LLMError("down"),
+    ], summarize_at_input_tokens=1000)
+    result = loop.run("fix add")
+    assert result.status == "error"
+    assert "down" in result.error
+
+
+def test_history_size_is_estimated_when_the_provider_gives_no_count(make_loop):
+    loop, client, _ = make_loop([], summarize_at_input_tokens=1000)
+    loop.messages = [Message(role="user", text="x" * 8000)]
+    loop.last_input_tokens = 0
+    assert loop.history_too_big()
+    loop.messages = [Message(role="user", text="x" * 400)]
+    assert not loop.history_too_big()
 
 
 def test_text_plan_without_submit_plan_still_moves_on(make_loop):
