@@ -64,6 +64,12 @@ class CommandRunner:
         for command in allowed_commands:
             self.allowed_commands.append(parse_command(command))
 
+    def add_confirmed_command(self, command):
+        """Allow one extra command for this run. Call only after the user explicitly confirmed it."""
+        args = parse_command(command)
+        if args not in self.allowed_commands:
+            self.allowed_commands.append(args)
+
     def is_allowed(self, command):
         return parse_command(command) in self.allowed_commands
 

@@ -86,3 +86,12 @@ def test_api_keys_are_hidden_from_command(tmp_path, monkeypatch):
     assert "sk-secret-1" not in result.stdout
     assert "sk-secret-2" not in result.stdout
     assert "visible" in result.stdout
+
+
+def test_confirmed_command_becomes_runnable(tmp_path):
+    command = f"{PYTHON} -c \"print('confirmed')\""
+    runner = make_runner(tmp_path, ["pytest"])
+    assert not runner.is_allowed(command)
+    runner.add_confirmed_command(command)
+    assert runner.run(command).stdout.strip() == "confirmed"
+    assert not runner.is_allowed("rm -rf /")
