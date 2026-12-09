@@ -103,3 +103,11 @@
 - `mini_agent/verifier.py`; `TestOutcome`, `Comparison` in `models.py`; baseline + compare wired into `agent_loop`; repair prompt names new vs old failures.
 - 19 new tests; 174 passing.
 - Next: `reporter`.
+
+### Step 10: reporter (done, awaiting review)
+- `mini_agent/reporter.py`: report from git + command results + RunResult; model's plan and summary labelled "not verified".
+- `run_agent` writes `logs/<run>-report.md` and `logs/<run>.patch` (redacted) after committing; cli prints the report.
+- Added `Workspace.changed_files()` / `diff()`, `RunLog.redact()`, report fields on `RunResult`. `describe_comparison` now lists fixed tests on a full pass.
+- 7 new tests; 184 passing.
+- Added "Unresolved issues" (last section): failing tests from the last run (new vs old, or exit code if names unreadable), changed files with no test run after them, early stops (budget/refused/error), unanswered questions. 190 passing.
+- Next: README, sample run, starter-repo patch, limitation note.
