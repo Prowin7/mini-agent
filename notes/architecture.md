@@ -204,7 +204,9 @@ Sub-decisions:
 - **Chosen:** official SDKs (`anthropic`, `openai`, `google-genai`).
 - **Chosen:** lazy import: only the chosen provider's SDK is installed; clear error if it's missing.
 - **Chosen:** one `llm_client.py` file.
-- **Open:** Gemini key var (`GEMINI_API_KEY` vs `GOOGLE_API_KEY`).
+- **Chosen:** Gemini key var `GEMINI_API_KEY` (`GOOGLE_API_KEY` is also stripped from command env, since the SDK reads it).
+- **Built so far:** `GeminiClient` only; `CLIENT_CLASSES` in the factory returns a clear error for anthropic/openai until they're added.
+- Assistant `Message`s keep the provider's raw reply (`raw`) and send it back unchanged: Gemini requires its thought signatures on later turns, and current Claude models require their thinking blocks the same way.
 
 Options considered:
 

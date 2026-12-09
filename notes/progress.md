@@ -15,7 +15,6 @@
   11. Logs: JSONL events + readable text view
 - Open (decide when we reach that module):
   - 12. Pre-existing vs new failures → from real failures, when building `verifier`
-  - Gemini key var (`GEMINI_API_KEY` vs `GOOGLE_API_KEY`) → when building `llm_client`
 - No code yet. Next: `config` + `cli`.
 
 ### Step 1: config + cli (done)
@@ -73,3 +72,10 @@
 - `RepoContext.command_choice`: `detected` / `pick_from_list` / `suggest_and_confirm`. Prompt + model suggestion get wired in `agent_loop`.
 - `--non-interactive`: suggested command is not run; report says unverified.
 - 106 tests passing.
+
+### Step 6: llm_client (Gemini only)
+- `GEMINI_API_KEY`; `google-genai` installed (only SDK in use; listed as a comment in `requirements.txt`).
+- `mini_agent/llm_client.py`: `LLMClient` base, `GeminiClient`, `create_client()` factory (`CLIENT_CLASSES`), `assistant_message()`.
+- Added `ToolCall`, `Message`, `ChatResponse` to `models.py`; `Message.raw` replays the provider reply unchanged (Gemini thought signatures).
+- Tests use a fake SDK client (no network): 16 new, 122 total passing. Not yet tried against the real Gemini API.
+- Next: `run_log`.
