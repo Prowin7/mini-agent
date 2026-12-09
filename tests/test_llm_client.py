@@ -45,9 +45,12 @@ def gemini_config():
     return Config(provider="gemini", model="gemini-test-model", api_key=FAKE_KEY)
 
 
-def make_client(responses):
+def make_client(responses, waits=None):
+    """waits collects the retry sleeps instead of really sleeping."""
+    if waits is None:
+        waits = []
     sdk_client = FakeSdkClient(responses)
-    return GeminiClient(gemini_config(), sdk_client=sdk_client), sdk_client.models
+    return GeminiClient(gemini_config(), sdk_client=sdk_client, sleep=waits.append), sdk_client.models
 
 
 def gemini_response(parts, finish_reason="STOP", prompt_tokens=10, output_tokens=5, thought_tokens=0):
@@ -143,6 +146,82 @@ def test_api_error_becomes_llm_error_without_key():
     with pytest.raises(LLMError, match="bad model") as error_info:
         client.chat("s", [Message(role="user", text="hi")], [])
     assert FAKE_KEY not in str(error_info.value)
+
+
+def api_error(code, status):
+    return errors.APIError(code, {"error": {"code": code, "message": "busy", "status": status}})
+
+
+def test_503_is_retried_then_succeeds():
+    waits = []
+    notices = []
+    client, models = make_client(
+        [api_error(503, "UNAVAILABLE"), api_error(429, "RESOURCE_EXHAUSTED"), gemini_response([types.Part(text="ok")])],
+        waits,
+    )
+    client.on_retry = notices.append
+    response = client.chat("s", [Message(role="user", text="hi")], [])
+    assert response.text == "ok"
+    assert waits == [2, 5]
+    assert len(models.requests) == 3
+    assert "retry 1 of 2 in 2s" in notices[0]
+    assert "429" in notices[1]
+
+
+def test_retries_stop_after_two():
+    waits = []
+    client, models = make_client([api_error(503, "UNAVAILABLE")] * 3, waits)
+    with pytest.raises(LLMError, match="503"):
+        client.chat("s", [Message(role="user", text="hi")], [])
+    assert waits == [2, 5]
+    assert len(models.requests) == 3
+
+
+def test_other_errors_are_not_retried():
+    waits = []
+    client, models = make_client([api_error(400, "INVALID_ARGUMENT")], waits)
+    with pytest.raises(LLMError, match="400"):
+        client.chat("s", [Message(role="user", text="hi")], [])
+    assert waits == []
+    assert len(models.requests) == 1
+
+
+def http_library():
+    """The HTTP library google-genai uses here (httpx2 if installed, else httpx)."""
+    try:
+        import httpx2
+
+        return httpx2
+    except ImportError:
+        import httpx
+
+        return httpx
+
+
+def test_timeout_becomes_llm_error():
+    client, _ = make_client([http_library().ReadTimeout("timed out")])
+    with pytest.raises(LLMError, match="did not answer within 120s"):
+        client.chat("s", [Message(role="user", text="hi")], [])
+
+
+def test_connection_failure_becomes_llm_error():
+    client, _ = make_client([http_library().ConnectError("no route to host")])
+    with pytest.raises(LLMError, match="Could not reach Gemini: ConnectError"):
+        client.chat("s", [Message(role="user", text="hi")], [])
+
+
+def test_real_sdk_client_gets_request_timeout(monkeypatch):
+    from google import genai
+
+    created = {}
+
+    def fake_sdk_client(**kwargs):
+        created.update(kwargs)
+        return FakeSdkClient([])
+
+    monkeypatch.setattr(genai, "Client", fake_sdk_client)
+    GeminiClient(gemini_config())
+    assert created["http_options"].timeout == 120_000  # milliseconds
 
 
 # --- requests ---

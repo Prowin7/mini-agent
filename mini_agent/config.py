@@ -27,6 +27,7 @@ class ConfigError(Exception):
 MAX_TOOL_CALLS = 30
 MAX_REPAIR_ATTEMPTS = 3
 COMMAND_TIMEOUT_SECONDS = 120
+MODEL_TIMEOUT_SECONDS = 120  # one model request; a hung API call must not block the run forever
 MAX_OUTPUT_CHARS = 10_000
 
 # The only commands the agent may ever run (exact match, no extra arguments).
@@ -46,6 +47,7 @@ class Config:
     max_tool_calls: int = MAX_TOOL_CALLS
     max_repair_attempts: int = MAX_REPAIR_ATTEMPTS
     command_timeout_seconds: int = COMMAND_TIMEOUT_SECONDS
+    model_timeout_seconds: int = MODEL_TIMEOUT_SECONDS
     max_output_chars: int = MAX_OUTPUT_CHARS
     allowed_commands: tuple = ALLOWED_COMMANDS
 

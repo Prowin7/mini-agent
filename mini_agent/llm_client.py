@@ -5,6 +5,9 @@ Each client translates them to and from its provider's format.
 Provider SDKs are imported only when that provider is used, so only one needs to be installed.
 """
 
+import importlib
+import time
+
 from mini_agent.models import ChatResponse, Message, ToolCall
 
 GEMINI_REFUSAL_REASONS = [
@@ -17,6 +20,11 @@ GEMINI_REFUSAL_REASONS = [
     "MODEL_ARMOR",
 ]
 LOCAL_ID_PREFIX = "local-call-"
+# google-genai sends requests with httpx2 when it is installed, else httpx.
+HTTP_LIBRARIES = ["httpx2", "httpx"]
+# Temporary errors (overloaded, rate limited) are retried twice: wait 2s, then 5s.
+RETRY_STATUS_CODES = [429, 503]
+RETRY_WAIT_SECONDS = [2, 5]
 
 
 class LLMError(Exception):
@@ -25,6 +33,9 @@ class LLMError(Exception):
 
 class LLMClient:
     """Shared interface. Every provider client implements chat()."""
+
+    # Set by agent_loop to log retries, so a wait never looks like a hang. Takes one message string.
+    on_retry = None
 
     def chat(self, system, messages, tools):
         """Send the conversation and return one ChatResponse.
@@ -42,8 +53,8 @@ def assistant_message(response):
 
 
 class GeminiClient(LLMClient):
-    def __init__(self, config, sdk_client=None):
-        """sdk_client lets tests pass a fake; normally the real google-genai client is created."""
+    def __init__(self, config, sdk_client=None, sleep=time.sleep):
+        """sdk_client and sleep let tests pass fakes; normally the real google-genai client is created."""
         try:
             from google import genai
             from google.genai import errors, types
@@ -52,10 +63,16 @@ class GeminiClient(LLMClient):
 
         self.types = types
         self.api_error = errors.APIError
+        self.network_errors, self.timeout_errors = http_error_classes()
         self.model = config.model
+        self.timeout_seconds = config.model_timeout_seconds
+        self.sleep = sleep
         self.next_local_id = 1
         if sdk_client is None:
-            sdk_client = genai.Client(api_key=config.api_key)
+            sdk_client = genai.Client(
+                api_key=config.api_key,
+                http_options=types.HttpOptions(timeout=self.timeout_seconds * 1000),  # milliseconds
+            )
         self.sdk_client = sdk_client
 
     def chat(self, system, messages, tools):
@@ -65,15 +82,31 @@ class GeminiClient(LLMClient):
             # We run tools ourselves in agent_loop; never let the SDK call Python functions.
             automatic_function_calling=self.types.AutomaticFunctionCallingConfig(disable=True),
         )
-        try:
-            response = self.sdk_client.models.generate_content(
-                model=self.model,
-                contents=self.to_gemini_contents(messages),
-                config=request_config,
-            )
-        except self.api_error as error:
-            raise LLMError(f"Gemini API error {error.code} {error.status}: {error.message}")
-        return self.from_gemini_response(response)
+        contents = self.to_gemini_contents(messages)
+        retries_done = 0
+        while True:
+            try:
+                response = self.sdk_client.models.generate_content(
+                    model=self.model,
+                    contents=contents,
+                    config=request_config,
+                )
+                return self.from_gemini_response(response)
+            except self.api_error as error:
+                message = f"Gemini API error {error.code} {error.status}: {error.message}"
+                if error.code not in RETRY_STATUS_CODES or retries_done >= len(RETRY_WAIT_SECONDS):
+                    raise LLMError(message)
+                wait_seconds = RETRY_WAIT_SECONDS[retries_done]
+                retries_done += 1
+                if self.on_retry is not None:
+                    self.on_retry(
+                        f"{message} - retry {retries_done} of {len(RETRY_WAIT_SECONDS)} in {wait_seconds}s"
+                    )
+                self.sleep(wait_seconds)
+            except self.network_errors as error:
+                if isinstance(error, self.timeout_errors):
+                    raise LLMError(f"Gemini did not answer within {self.timeout_seconds}s.")
+                raise LLMError(f"Could not reach Gemini: {type(error).__name__}: {error}")
 
     # --- neutral -> Gemini ---
 
@@ -189,6 +222,20 @@ class GeminiClient(LLMClient):
         if function_call.args:
             arguments = dict(function_call.args)
         return ToolCall(id=call_id, name=function_call.name, arguments=arguments)
+
+
+def http_error_classes():
+    """(network errors, timeout errors) of the HTTP libraries the SDK may use."""
+    network_errors = []
+    timeout_errors = []
+    for library_name in HTTP_LIBRARIES:
+        try:
+            library = importlib.import_module(library_name)
+        except ImportError:
+            continue
+        network_errors.append(library.HTTPError)
+        timeout_errors.append(library.TimeoutException)
+    return tuple(network_errors), tuple(timeout_errors)
 
 
 def gemini_call_id(call_id):
