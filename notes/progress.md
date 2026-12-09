@@ -144,3 +144,11 @@
 - Starter skills: `fix-failing-pytest`, `minimal-diff`. `load_skill` results were already never cleared (step 12).
 - 12 new tests; 227 passing.
 - Updated `submission/ARCHITECTURE.md` (history-size and skills sections, tool and module tables) and `notes/architecture.md` (Decisions 13-15, module list).
+
+### Step 15: repo memory (done)
+- Decisions: one file per repo at `memory/<folder>-<sha256 of full path, 12 chars>.md` in the agent's folder (gitignored), never in the repo. `save_note(text)` only outside the plan phase (edit + repair), counts toward the tool budget, written to disk right away.
+- Limits (Config): `max_notes_per_run=3`, `notes_kept=10` (file keeps the newest 10; all are shown). Notes are one line, max 200 chars, dated; notes that redaction would change (secrets) are refused.
+- Shown in the first message and in the summary message, labelled "may be outdated and were not checked; the code wins" (notes come from the model, so they could carry injected text).
+- `mini_agent/memory.py` (`RepoMemory`, `memory_path`, `format_notes`); `SAVE_NOTE_SPEC` in `tools.py` (offered only when memory is on); `run_agent(memory_dir=...)` for tests.
+- 12 new tests incl. two real runs on one repo; 239 passing.
+- Docs: memory section in `submission/ARCHITECTURE.md`, Decision 16 in `notes/architecture.md`.

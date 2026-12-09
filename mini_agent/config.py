@@ -32,6 +32,8 @@ MAX_OUTPUT_CHARS = 10_000
 KEEP_RECENT_TOOL_RESULTS = 6  # older large tool results are cleared before each model call
 SUMMARIZE_AT_INPUT_TOKENS = 50_000  # above this, the history is replaced by a summary
 MAX_SUMMARIES = 3  # per run
+MAX_NOTES_PER_RUN = 3  # repo notes the agent may save in one run
+NOTES_KEPT = 10  # newest repo notes kept and shown at the start of a run
 
 # The only commands the agent may ever run (exact match, no extra arguments).
 ALLOWED_COMMANDS = (
@@ -55,6 +57,8 @@ class Config:
     keep_recent_tool_results: int = KEEP_RECENT_TOOL_RESULTS
     summarize_at_input_tokens: int = SUMMARIZE_AT_INPUT_TOKENS
     max_summaries: int = MAX_SUMMARIES
+    max_notes_per_run: int = MAX_NOTES_PER_RUN
+    notes_kept: int = NOTES_KEPT
     allowed_commands: tuple = ALLOWED_COMMANDS
 
 

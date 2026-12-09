@@ -4,6 +4,7 @@ import sys
 import pytest
 
 from mini_agent.command_runner import CommandRunner
+from mini_agent.memory import RepoMemory
 from mini_agent.models import Skill
 from mini_agent.tools import Tools, truncate_middle
 from mini_agent.workspace import Workspace
@@ -277,3 +278,42 @@ def test_load_skill_without_skills_is_an_unknown_tool(repo):
     result = run(make_tools(repo), "load_skill", {"name": "fix-it"})
     assert not result.ok
     assert "unknown tool" in result.output
+
+
+# --- memory ---
+
+def make_tools_with_memory(repo, tmp_path):
+    workspace = Workspace(repo)
+    runner = CommandRunner(repo, [PASSING_COMMAND], timeout_seconds=10)
+    memory = RepoMemory(tmp_path / "memory" / "repo.md", lambda text: text, 3, 10)
+    return Tools(workspace, runner, 10_000, (), memory)
+
+
+def spec_names(tools, plan_phase):
+    names = []
+    for spec in tools.specs(plan_phase):
+        names.append(spec.name)
+    return names
+
+
+def test_save_note_offered_only_outside_plan_phase_and_only_with_memory(repo, tmp_path):
+    tools = make_tools_with_memory(repo, tmp_path)
+    assert "save_note" not in spec_names(tools, plan_phase=True)
+    assert "save_note" in spec_names(tools, plan_phase=False)
+    assert "save_note" not in spec_names(make_tools(repo), plan_phase=False)
+
+
+def test_save_note_refused_in_plan_phase(repo, tmp_path):
+    result = run(make_tools_with_memory(repo, tmp_path), "save_note", {"text": "hi"}, plan_phase=True)
+    assert not result.ok
+    assert "not allowed during planning" in result.output
+
+
+def test_save_note_saves_and_rejections_go_back_to_the_model(repo, tmp_path):
+    tools = make_tools_with_memory(repo, tmp_path)
+    saved = run(tools, "save_note", {"text": "tests are in tests/"})
+    assert saved.ok
+    assert "Saved note:" in saved.output
+    rejected = run(tools, "save_note", {"text": "x" * 300})
+    assert not rejected.ok
+    assert "limit is 200" in rejected.output

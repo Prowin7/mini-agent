@@ -615,6 +615,37 @@ def test_run_agent_works_on_new_branch_and_commits(tmp_path):
     assert SECRET not in patch
 
 
+def save_note_call(text):
+    call_counter[0] += 1
+    return ToolCall(id=f"call-{call_counter[0]}", name="save_note", arguments={"text": text})
+
+
+def test_note_saved_in_one_run_is_shown_in_the_next(tmp_path):
+    repo = make_repo(tmp_path / "remember-repo", {"notes.txt": "hello\n"})
+    config = Config(provider="gemini", model="test-model", api_key=SECRET)
+    memory_dir = tmp_path / "memory"
+
+    first_client = FakeClient([
+        reply(plan()),
+        reply(save_note_call("notes.txt holds greetings")),
+        reply(call("edit_file", path="notes.txt", old_text="hello", new_text="bye")),
+        reply(text="done"),
+    ])
+    run_agent(repo, "say bye", config, False, client=first_client, logs_dir=tmp_path / "logs",
+              console=io.StringIO(), memory_dir=memory_dir)
+    assert "save_note" not in first_client.requests[0]["tools"]  # not while planning
+    assert "save_note" in first_client.requests[1]["tools"]
+    assert first_client.requests[2]["messages"][-1].text.startswith("Saved note:")
+
+    second_client = FakeClient([reply(plan()), reply(text="nothing to do")])
+    run_agent(repo, "say hi", config, False, client=second_client, logs_dir=tmp_path / "logs",
+              console=io.StringIO(), memory_dir=memory_dir)
+    first_message = second_client.requests[0]["messages"][0].text
+    assert "not checked" in first_message
+    assert "notes.txt holds greetings" in first_message
+    assert not (repo / "memory").exists()  # nothing written inside the repo
+
+
 def test_run_with_no_changes_deletes_the_agent_branch(tmp_path):
     repo = make_repo(tmp_path / "quiet-repo", {"notes.txt": "hello\n"})
     start_branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD")

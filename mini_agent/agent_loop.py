@@ -10,6 +10,7 @@ from pathlib import Path
 from mini_agent.command_runner import CommandNotAllowed, CommandRunner
 from mini_agent.context import SUMMARY_REQUEST, clear_old_tool_results, estimate_tokens
 from mini_agent.llm_client import LLMError, assistant_message, create_client
+from mini_agent.memory import DEFAULT_MEMORY_DIR, RepoMemory, format_notes, memory_path
 from mini_agent.models import Message, RunResult, ToolSpec
 from mini_agent.reporter import build_report
 from mini_agent.repo_inspector import DETECTED, PICK_FROM_LIST, format_repo_context, inspect_repo
@@ -84,7 +85,17 @@ SUBMIT_PLAN_SPEC = ToolSpec(
 )
 
 
-def run_agent(repo_path, task, config, interactive, client=None, ask=input, logs_dir=DEFAULT_LOGS_DIR, console=None):
+def run_agent(
+    repo_path,
+    task,
+    config,
+    interactive,
+    client=None,
+    ask=input,
+    logs_dir=DEFAULT_LOGS_DIR,
+    console=None,
+    memory_dir=DEFAULT_MEMORY_DIR,
+):
     """Set up the repo, run the loop, commit on the agent branch, write the report. Returns a RunResult.
 
     Raises WorkspaceError (dirty tree, branch exists, ...) or LLMError (provider not available)
@@ -122,7 +133,10 @@ def run_agent(repo_path, task, config, interactive, client=None, ask=input, logs
         for problem in skill_problems:
             log.info(SETUP, f"skill skipped: {problem}")
         log.info(SETUP, f"{len(skills)} skills available")
-        tools = Tools(workspace, command_runner, config.max_output_chars, skills)
+        memory_file = memory_path(workspace.root, memory_dir)
+        memory = RepoMemory(memory_file, log.redact, config.max_notes_per_run, config.notes_kept)
+        log.info(SETUP, f"{len(memory.notes())} notes from earlier runs ({memory.path})")
+        tools = Tools(workspace, command_runner, config.max_output_chars, skills, memory)
         loop = AgentLoop(config, client, tools, command_runner, context, log, interactive, ask)
         result = loop.run(task)
 
@@ -379,6 +393,7 @@ class AgentLoop:
             format_repo_context(self.context, self.config.max_output_chars),
             "",
             self.skill_list_text(),
+            self.notes_text(),
             "The earlier conversation was replaced by this summary to save space.",
             "Earlier file contents are gone: read a file again before editing it.",
             "",
@@ -498,6 +513,7 @@ class AgentLoop:
             format_repo_context(self.context, self.config.max_output_chars),
             "",
             self.skill_list_text(),
+            self.notes_text(),
             "PHASE 1: EXPLORE AND PLAN (read-only).",
             "Use list_files, search and read_file to find the code involved. Do not guess file contents.",
             "When you understand the change, call submit_plan once.",
@@ -510,6 +526,15 @@ class AgentLoop:
     def skill_list_text(self):
         """The skill list plus a blank line, or "" when there are no skills."""
         text = format_skill_list(list(self.tools.skills.values()))
+        if text:
+            return text + "\n"
+        return ""
+
+    def notes_text(self):
+        """Saved repo notes plus a blank line, or "" when memory is off or empty."""
+        if self.tools.memory is None:
+            return ""
+        text = format_notes(self.tools.memory.notes())
         if text:
             return text + "\n"
         return ""
@@ -549,6 +574,11 @@ class AgentLoop:
             )
         else:
             lines.append("No test command will run, so re-read your edits carefully.")
+        if self.tools.memory is not None:
+            lines.append(
+                f"You may save up to {self.config.max_notes_per_run} short notes with save_note that would help "
+                "a future run on this repo (how tests run, a quirk of the code). Skip it if nothing is worth keeping."
+            )
         lines.append("When you are done, reply with a short summary of what you changed and no tool calls.")
         lines.append(f"Tool calls left: {self.tool_calls_left()}.")
         return "\n".join(lines)

@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 from mini_agent.command_runner import CommandNotAllowed
+from mini_agent.memory import NoteRejected
 from mini_agent.models import ToolResult, ToolSpec
 from mini_agent.workspace import WorkspaceError
 
@@ -116,6 +117,23 @@ LOAD_SKILL_SPEC = ToolSpec(
 )
 
 
+# Offered only when memory is on, and only outside the plan phase.
+SAVE_NOTE_SPEC = ToolSpec(
+    name="save_note",
+    description=(
+        "Save one short note (one line) about this repo for future runs, e.g. how tests run or a quirk "
+        "of the code. Never secrets or details of only this task."
+    ),
+    parameters={
+        "type": "object",
+        "properties": {
+            "text": {"type": "string", "description": "The note, at most 200 characters."},
+        },
+        "required": ["text"],
+    },
+)
+
+
 def truncate_middle(text, max_chars):
     """Keep the start and end of long text. Returns (text, was_truncated)."""
     if len(text) <= max_chars:
@@ -155,7 +173,7 @@ def format_command_output(result):
 
 
 class Tools:
-    def __init__(self, workspace, command_runner, max_output_chars, skills=()):
+    def __init__(self, workspace, command_runner, max_output_chars, skills=(), memory=None):
         self.workspace = workspace
         self.command_runner = command_runner
         self.max_output_chars = max_output_chars
@@ -172,12 +190,17 @@ class Tools:
             self.skills[skill.name] = skill
         if self.skills:
             self.handlers["load_skill"] = self.load_skill
+        self.memory = memory
+        if memory is not None:
+            self.handlers["save_note"] = self.save_note
 
     def specs(self, plan_phase):
         """Tool specs to offer the model. The plan phase gets read-only tools only."""
         all_specs = list(TOOL_SPECS)
         if self.skills:
             all_specs.append(LOAD_SKILL_SPEC)
+        if self.memory is not None:
+            all_specs.append(SAVE_NOTE_SPEC)
         if not plan_phase:
             return all_specs
         allowed_specs = []
@@ -199,7 +222,7 @@ class Tools:
 
         try:
             output = self.handlers[name](**arguments)
-        except (ToolError, WorkspaceError, CommandNotAllowed) as error:
+        except (ToolError, WorkspaceError, CommandNotAllowed, NoteRejected) as error:
             return ToolResult(ok=False, output=f"Error: {error}")
 
         ok = True
@@ -230,6 +253,9 @@ class Tools:
             available = ", ".join(sorted(self.skills))
             raise ToolError(f"No skill named '{name}'. Available: {available}.")
         return f"Skill {name}:\n{self.skills[name].body}"
+
+    def save_note(self, text):
+        return f"Saved note: {self.memory.add(text)}"
 
     def list_files(self, path="."):
         files = self.files_under(path)
@@ -328,7 +354,7 @@ def check_arguments(name, arguments):
     if not isinstance(arguments, dict):
         return "arguments must be an object."
     spec = None
-    for candidate in TOOL_SPECS + [LOAD_SKILL_SPEC]:
+    for candidate in TOOL_SPECS + [LOAD_SKILL_SPEC, SAVE_NOTE_SPEC]:
         if candidate.name == name:
             spec = candidate
     allowed_names = spec.parameters["properties"]
