@@ -14,8 +14,6 @@
   9. Ambiguous tasks: ask in terminal; `--non-interactive` → state assumption
   11. Logs: JSONL events + readable text view
 - Open (decide when we reach that module):
-  - 7. Test command detection → when building `repo_inspector`
-  - 10. Budgets (tool calls, repairs, timeout, output size) → when building `agent_loop`
   - 12. Pre-existing vs new failures → from real failures, when building `verifier`
   - Gemini key var (`GEMINI_API_KEY` vs `GOOGLE_API_KEY`) → when building `llm_client`
 - No code yet. Next: `config` + `cli`.
@@ -43,3 +41,10 @@
 - `require_clean_tree` now uses one `git status --porcelain=v2 --branch` call (same length; one call instead of three).
 - New rule: after the clean check, create `agent/<task-slug>` from the current branch, refuse if it exists, never switch back, one commit there at the end (`create_agent_branch`, `commit_all`).
 - 43 tests passing.
+
+### Step 3: command_runner (done)
+- Decision 7 = C: `--test-cmd` flag, else heuristics, else ask model.
+- Decision 10: 30 tool calls, 3 repairs, 120s timeout, 10k chars (added to `config.py`).
+- Choices: exact allowlist match; strip API key env vars.
+- Added `mini_agent/command_runner.py` + tests; 54 tests passing.
+- Next: `tools`.

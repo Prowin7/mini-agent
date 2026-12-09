@@ -13,11 +13,11 @@ Status: design only. Decisions recorded 2026-12-09 (see Section 5).
 | 4 | Planning | **A**: separate read-only plan phase, then edit phase |
 | 5 | Edits | **A + B**: `edit_file` for changes, `write_file` only for new files |
 | 6 | Commands | **A**: allowlist only |
-| 7 | Test command detection | **OPEN**: decide when building `repo_inspector` |
+| 7 | Test command detection | **C**: `--test-cmd` flag wins; else heuristics from repo files; else ask the model |
 | 8 | Dirty tree | **A**: refuse to start if any uncommitted or untracked changes; agent never stashes |
 | 8b | Agent branch | After the clean check, create `agent/<task-slug>` (first 6 words) from the current branch; refuse if it exists; never switch back; one commit on that branch at the end |
 | 9 | Ambiguous tasks | **C**: ask in terminal; `--non-interactive` → state assumption and continue |
-| 10 | Budgets | **OPEN**: decide when building `agent_loop` |
+| 10 | Budgets | 30 tool calls, 3 repair attempts, 120s command timeout, 10,000 chars of output to the model (in `config.py`) |
 | 11 | Logs | **B**: JSONL events + readable text view |
 | 12 | Pre-existing vs new failures | **OPEN**: decide from real failures when building `verifier` |
 
@@ -55,7 +55,7 @@ mini_agent/
 | `workspace.py` | The safety boundary. Resolves every path against the repo root and rejects anything outside (incl. `..` and symlink escapes). Checks `git status` at start and **refuses to run** if anything is modified or untracked, telling the user to commit or stash. | `resolve_path()`, `require_clean_tree()`. Also blocks `.git/` and `.env*` files; gitignored files don't count as dirty; repo must be the git root and have at least one commit. | File I/O itself; never stashes |
 | `repo_inspector.py` | Builds a `RepoContext`: file tree (ignoring `.git`, `node_modules`, `.venv`…), README, repo instruction files (`AGENTS.md`, `CONTRIBUTING.md`, etc.), detected language, candidate test command. | `inspect(repo) -> RepoContext` | Deciding what to change |
 | `tools.py` | The tools the model can call: `list_files`, `search`, `read_file`, `edit_file` (exact unique-match replace in an existing file), `write_file` (new files only; refuses if the file exists), `run_command` (allowlisted only). Each has a JSON schema for the model and a Python function. Every call goes through `workspace.py`. Returns a uniform `ToolResult(ok, output, error)`. | Tool registry | Looping, retries |
-| `command_runner.py` | Runs one command: no `shell=True`, cwd = repo, timeout, captures exit code + stdout + stderr, truncates long output. Rejects any command not on the allowlist (detected/configured test + check commands). | `run(cmd) -> CommandResult` | Interpreting test results |
+| `command_runner.py` | Runs one command: no shell, cwd = repo, own process group (timeout kills children too), captures exit code + stdout + stderr. Command must exactly match the allowlist (no extra args). Strips API key env vars. Keeps full output; the 10k cap is applied in `tools` when output goes to the model, so `verifier` still sees everything. | `run(cmd) -> CommandResult` | Interpreting test results |
 | `llm_client.py` | `create_client(config)` factory returns `GeminiClient`, `AnthropicClient` or `OpenAIClient`. All share one `chat()` method that takes and returns neutral types, so `agent_loop` never sees provider formats. Counts tokens for cost reporting. | Factory + 3 clients + neutral types | Business logic, retries of tool calls |
 | `agent_loop.py` | Runs the phases in order (Section 3). Enforces the step budget. Feeds tool results back to the model. | Phase state machine | Tool internals |
 | `verifier.py` | Runs the test command **before** any edit (baseline) and **after** each edit round. Compares: which failures are pre-existing vs newly introduced. | `Baseline`, `compare(before, after)` | Fixing code |
@@ -141,7 +141,7 @@ Stop conditions (any one ends the loop):
 
 ## 5. Decisions (options + tradeoffs, kept for the review)
 
-Chosen options are in the summary table at the top. Open ones: 7, 10, 12.
+Chosen options are in the summary table at the top. Open: 12.
 
 ### Decision 1: Interface: CLI only, FastAPI, or Flask?
 
