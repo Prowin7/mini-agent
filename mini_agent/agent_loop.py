@@ -230,6 +230,7 @@ class AgentLoop:
         self.edited_files = []
         self.loaded_skills = []
         self.helper_questions = 0
+        self.cleared_results_logged = 0  # how many cleared results the log has reported so far
         self.last_input_tokens = 0
         self.summaries_done = 0
 
@@ -309,6 +310,7 @@ class AgentLoop:
                     return summary_outcome
             try:
                 messages_to_send = clear_old_tool_results(self.messages, self.config.keep_recent_tool_results)
+                self.log_cleared_results(phase, messages_to_send)
                 response = self.client.chat(SYSTEM_PROMPT, messages_to_send, specs)
             except LLMError as error:
                 self.error = str(error)
@@ -373,6 +375,16 @@ class AgentLoop:
         repo_context_text = format_repo_context(self.context, self.config.max_output_chars)
         return run_helper(self.client, self.tools, question.strip(), repo_context_text, self.config, self.log)
 
+    def log_cleared_results(self, phase, messages_to_send):
+        """Log when more old tool results are cleared than last time, so the log shows the clearing."""
+        cleared_count = 0
+        for original, sent in zip(self.messages, messages_to_send):
+            if sent.text != original.text:
+                cleared_count += 1
+        if cleared_count > self.cleared_results_logged:
+            self.log.info(phase, f"{cleared_count} old tool results cleared from what the model sees")
+            self.cleared_results_logged = cleared_count
+
     # --- summarizing a history that got too big ---
 
     def history_too_big(self):
@@ -405,6 +417,7 @@ class AgentLoop:
         self.log.event("summary", phase, f"history replaced by summary {summary_count}", body=resume_text)
         self.messages = [Message(role="user", text=resume_text)]
         self.last_input_tokens = 0
+        self.cleared_results_logged = 0
         return None
 
     def resume_text(self, phase, model_summary):

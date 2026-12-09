@@ -160,3 +160,9 @@
 - Changed existing test: plan-phase tool list now includes `ask_helper` (on by default).
 - Docs: README budget line, `submission/ARCHITECTURE.md` helper section, Decision 17 in `notes/architecture.md`.
 - 8 new tests; 247 passing.
+
+### Step 17: demo runs (in progress)
+- Clearing is now logged: one info line when the number of cleared tool results goes up (resets after a summary). Test asserts it logs 1, then 2, not every call.
+- `submission/sample-runs/run_demo.py`: runs the agent with low limits (keep 2 results, summarize at 5k tokens, 1 summary) so a small repo shows every feature.
+- First real demo run (2026-12-10) stopped by Gemini free-tier daily quota (429, 20 requests/day) after `load_skill` x2 and the start of a helper question. It left `../sample-repo` on an empty branch `agent/fix-subtract-so-it-returns-a`.
+- Next: rerun when quota resets, save runs 3-4, README section on the five features.

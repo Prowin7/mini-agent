@@ -251,6 +251,12 @@ def test_old_large_tool_results_are_cleared_in_the_loop(make_loop):
             full_history.append(message)
     assert "failures" in full_history[0].text  # the loop's own history keeps everything
 
+    log_text = Path(loop.log.jsonl_path).read_text()
+    # Logged only when the count goes up (1, then 2 once check.py is old too), not on every call.
+    assert log_text.count('"1 old tool results cleared from what the model sees"') == 1
+    assert log_text.count('"2 old tool results cleared from what the model sees"') == 1
+    assert log_text.count("old tool results cleared") == 2
+
 
 def big(chat_response):
     """The same reply, reporting enough input tokens to go over a summary limit of 1000."""
