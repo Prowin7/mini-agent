@@ -32,3 +32,14 @@
 - Recorded in `notes/architecture.md` (Section 5, "llm_client design"). No code yet.
 - Config will gain a `gemini` provider entry when `llm_client` is built.
 - Sub-decisions: official SDKs; install only the SDK in use (lazy import); single `llm_client.py`. Gemini key var still open.
+
+### Step 2: workspace (done)
+- Choices: block `.git/`; block `.env*` files; gitignored files don't count as dirty.
+- Added `mini_agent/workspace.py` + `tests/test_workspace.py`; 34 tests passing.
+- Not wired into `cli` yet (will be when `agent_loop` exists).
+- Next: `command_runner`.
+
+### Step 2b: workspace changes
+- `require_clean_tree` now uses one `git status --porcelain=v2 --branch` call (same length; one call instead of three).
+- New rule: after the clean check, create `agent/<task-slug>` from the current branch, refuse if it exists, never switch back, one commit there at the end (`create_agent_branch`, `commit_all`).
+- 43 tests passing.

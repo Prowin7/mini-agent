@@ -15,6 +15,7 @@ Status: design only. Decisions recorded 2026-12-09 (see Section 5).
 | 6 | Commands | **A**: allowlist only |
 | 7 | Test command detection | **OPEN**: decide when building `repo_inspector` |
 | 8 | Dirty tree | **A**: refuse to start if any uncommitted or untracked changes; agent never stashes |
+| 8b | Agent branch | After the clean check, create `agent/<task-slug>` (first 6 words) from the current branch; refuse if it exists; never switch back; one commit on that branch at the end |
 | 9 | Ambiguous tasks | **C**: ask in terminal; `--non-interactive` → state assumption and continue |
 | 10 | Budgets | **OPEN**: decide when building `agent_loop` |
 | 11 | Logs | **B**: JSONL events + readable text view |
@@ -51,7 +52,7 @@ mini_agent/
 |---|---|---|---|
 | `cli.py` | Run as `python -m mini_agent <repo_path> "<task>" [--non-interactive]`. Validates the path is an existing git repo root and the task is non-empty. Exit codes: 0 ok, 1 config error, 2 usage error. Flags for test command / budgets added once Decisions 7 and 10 are made. | Argument validation | Any agent logic |
 | `config.py` | Reads `MINI_AGENT_PROVIDER`, `MINI_AGENT_MODEL` and the provider's standard key var (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY`). Loads only the agent's own `.env` (python-dotenv); real env vars win. Budgets added later (Decision 10). | One `Config` object | Never prints the key (excluded from repr) |
-| `workspace.py` | The safety boundary. Resolves every path against the repo root and rejects anything outside (incl. `..` and symlink escapes). Checks `git status` at start and **refuses to run** if anything is modified or untracked, telling the user to commit or stash. | `resolve_path()`, `require_clean_tree()` | File I/O itself; never stashes |
+| `workspace.py` | The safety boundary. Resolves every path against the repo root and rejects anything outside (incl. `..` and symlink escapes). Checks `git status` at start and **refuses to run** if anything is modified or untracked, telling the user to commit or stash. | `resolve_path()`, `require_clean_tree()`. Also blocks `.git/` and `.env*` files; gitignored files don't count as dirty; repo must be the git root and have at least one commit. | File I/O itself; never stashes |
 | `repo_inspector.py` | Builds a `RepoContext`: file tree (ignoring `.git`, `node_modules`, `.venv`…), README, repo instruction files (`AGENTS.md`, `CONTRIBUTING.md`, etc.), detected language, candidate test command. | `inspect(repo) -> RepoContext` | Deciding what to change |
 | `tools.py` | The tools the model can call: `list_files`, `search`, `read_file`, `edit_file` (exact unique-match replace in an existing file), `write_file` (new files only; refuses if the file exists), `run_command` (allowlisted only). Each has a JSON schema for the model and a Python function. Every call goes through `workspace.py`. Returns a uniform `ToolResult(ok, output, error)`. | Tool registry | Looping, retries |
 | `command_runner.py` | Runs one command: no `shell=True`, cwd = repo, timeout, captures exit code + stdout + stderr, truncates long output. Rejects any command not on the allowlist (detected/configured test + check commands). | `run(cmd) -> CommandResult` | Interpreting test results |
@@ -73,6 +74,9 @@ supported by actual output".
 ```
 cli ──► config ──► workspace.require_clean_tree()
                         │  dirty or untracked? → exit: "commit or stash first"
+                        ▼
+              workspace.create_agent_branch(task) ── git switch -c agent/<slug>
+                        │  (exists? → exit)
                         ▼
               repo_inspector.inspect() ──► RepoContext
                         │
@@ -102,6 +106,9 @@ cli ──► config ──► workspace.require_clean_tree()
                         │
                         ▼
               reporter.build_report(log, git diff, verifier results)
+                        │
+                        ▼
+              workspace.commit_all(message) ── one commit on agent/<slug> only
                         │
                         ▼
               print summary + save log + save diff/patch
@@ -319,7 +326,7 @@ mini-agent/
 
 ## 8. Consequences of the choices (to remember while building)
 
-- **Decision 8:** after a run, the target repo has the agent's changes, so a second run refuses until you commit or reset them. Test runs can create files (`__pycache__`, `.pytest_cache`); if the target repo doesn't gitignore them, they show up as untracked in the diff.
+- **Decision 8/8b:** after a run, the repo is left on `agent/<slug>` with the changes committed. A second run starts from that branch (current branch), not from main, unless you switch back yourself. Patch for submission = `git diff <base_commit>..agent/<slug>`. `git add --all` also commits stray files tests create if the target repo doesn't gitignore them. Test runs can create files (`__pycache__`, `.pytest_cache`); if the target repo doesn't gitignore them, they show up as untracked in the diff.
 - **Decision 2:** all three providers (Gemini, Anthropic, OpenAI) are built behind one factory; four sub-decisions remain (see "llm_client design").
 - **Decision 6:** the allowlist depends on Decision 7 (test command), so 7 must be settled before `command_runner` is finished.
 - **Decision 9:** the sample run for submission needs either a task that isn't ambiguous or `--non-interactive`.
