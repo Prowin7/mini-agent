@@ -12,8 +12,8 @@ Status: design only. Decisions recorded 2026-12-09 (see Section 5).
 | 3 | Loop | **A**: hand-written tool-calling loop |
 | 4 | Planning | **A**: separate read-only plan phase, then edit phase |
 | 5 | Edits | **A + B**: `edit_file` for changes, `write_file` only for new files |
-| 6 | Commands | **A**: allowlist only |
-| 7 | Test command detection | **C**: `--test-cmd` flag wins; else heuristics from repo files; else ask the model |
+| 6 | Commands | **A**: allowlist only (the fixed list in `config.py`, exact match) |
+| 7 | Test command detection | Fixed allowed list in `config.py`: `pytest`, `python -m pytest`, `python3 -m pytest`, `npm test`. Heuristics pick one from the list; else the model picks one from the list. No `--test-cmd` flag. |
 | 8 | Dirty tree | **A**: refuse to start if any uncommitted or untracked changes; agent never stashes |
 | 8b | Agent branch | After the clean check, create `agent/<task-slug>` (first 6 words) from the current branch; refuse if it exists; never switch back; one commit on that branch at the end |
 | 9 | Ambiguous tasks | **C**: ask in terminal; `--non-interactive` → state assumption and continue |
@@ -51,11 +51,11 @@ mini_agent/
 
 | Module | Role | Owns | Does NOT do |
 |---|---|---|---|
-| `cli.py` | Run as `python -m mini_agent <repo_path> "<task>" [--non-interactive]`. Validates the path is an existing git repo root and the task is non-empty. Exit codes: 0 ok, 1 config error, 2 usage error. Flags for test command / budgets added once Decisions 7 and 10 are made. | Argument validation | Any agent logic |
+| `cli.py` | Run as `python -m mini_agent <repo_path> "<task>" [--non-interactive]`. Validates the path is an existing git repo root and the task is non-empty. Exit codes: 0 ok, 1 config error, 2 usage error. No `--test-cmd` flag (Decision 7). | Argument validation | Any agent logic |
 | `config.py` | Reads `MINI_AGENT_PROVIDER`, `MINI_AGENT_MODEL` and the provider's standard key var (`ANTHROPIC_API_KEY` / `OPENAI_API_KEY`). Loads only the agent's own `.env` (python-dotenv); real env vars win. Budgets added later (Decision 10). | One `Config` object | Never prints the key (excluded from repr) |
 | `workspace.py` | The safety boundary. Resolves every path against the repo root and rejects anything outside (incl. `..` and symlink escapes). Checks `git status` at start and **refuses to run** if anything is modified or untracked, telling the user to commit or stash. | `resolve_path()`, `require_clean_tree()`. Also blocks `.git/` and `.env*` files; gitignored files don't count as dirty; repo must be the git root and have at least one commit. | File I/O itself; never stashes |
 | `repo_inspector.py` | Builds a `RepoContext`: file tree (ignoring `.git`, `node_modules`, `.venv`…), README, repo instruction files (`AGENTS.md`, `CONTRIBUTING.md`, etc.), detected language, candidate test command. | `inspect(repo) -> RepoContext` | Deciding what to change |
-| `tools.py` | The tools the model can call: `list_files`, `search`, `read_file`, `edit_file` (exact unique-match replace in an existing file), `write_file` (new files only; refuses if the file exists), `run_command` (allowlisted only). Each has a JSON schema for the model and a Python function. Every call goes through `workspace.py`. Returns a uniform `ToolResult(ok, output, error)`. | Tool registry | Looping, retries |
+| `tools.py` | Six tools: `list_files`, `search` (Python regex), `read_file` (`N | text` lines, optional range), `edit_file` (exact unique-match replace; keeps CRLF), `write_file` (new files only), `run_command` (allowlisted). Files come from `git ls-files` (gitignored and `.env*` skipped). Plan phase gets only the 3 read tools. Bad input or failures return `ToolResult(ok=False)` instead of raising. Output over 10k chars keeps head + tail. | `Tools.specs()`, `Tools.execute()` | Looping, retries |
 | `command_runner.py` | Runs one command: no shell, cwd = repo, own process group (timeout kills children too), captures exit code + stdout + stderr. Command must exactly match the allowlist (no extra args). Strips API key env vars. Keeps full output; the 10k cap is applied in `tools` when output goes to the model, so `verifier` still sees everything. | `run(cmd) -> CommandResult` | Interpreting test results |
 | `llm_client.py` | `create_client(config)` factory returns `GeminiClient`, `AnthropicClient` or `OpenAIClient`. All share one `chat()` method that takes and returns neutral types, so `agent_loop` never sees provider formats. Counts tokens for cost reporting. | Factory + 3 clients + neutral types | Business logic, retries of tool calls |
 | `agent_loop.py` | Runs the phases in order (Section 3). Enforces the step budget. Feeds tool results back to the model. | Phase state machine | Tool internals |
@@ -331,7 +331,7 @@ mini-agent/
 
 - **Decision 8/8b:** after a run, the repo is left on `agent/<slug>` with the changes committed. A second run starts from that branch (current branch), not from main, unless you switch back yourself. Patch for submission = `git diff <base_commit>..agent/<slug>`. `git add --all` also commits stray files tests create if the target repo doesn't gitignore them. Test runs can create files (`__pycache__`, `.pytest_cache`); if the target repo doesn't gitignore them, they show up as untracked in the diff.
 - **Decision 2:** all three providers (Gemini, Anthropic, OpenAI) are built behind one factory; four sub-decisions remain (see "llm_client design").
-- **Decision 6:** the allowlist depends on Decision 7 (test command), so 7 must be settled before `command_runner` is finished.
+- **Decision 6/7:** repos whose tests need another command (e.g. `pytest -q`, `yarn test`) can't be checked until it's added to `ALLOWED_COMMANDS`. `python`/`pytest` resolve from the PATH the agent runs with, so the target repo's dependencies must be installed there. Allowed commands still run repo code (`conftest.py`, `package.json` scripts).
 - **Decision 9:** the sample run for submission needs either a task that isn't ambiguous or `--non-interactive`.
 
 ## 9. Suggested build order (one module at a time)

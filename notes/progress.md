@@ -52,3 +52,13 @@
 ### Refactor: models.py
 - Data objects shared between modules now live in `mini_agent/models.py` (moved `GitSnapshot`, `CommandResult`). `Config` and errors stay in their modules.
 - No behaviour change; 54 tests passing.
+
+### Step 4: tools (done)
+- Choices: `git ls-files` for listing/search; `read_file` shows line numbers + optional range; truncation keeps head + tail.
+- Added `ToolSpec`, `ToolResult` to `models.py`; `Workspace.list_repo_files()`; `mini_agent/tools.py` + tests. 87 tests passing.
+- Next: `repo_inspector` (includes Decision 7 C, and whether a model-guessed test command needs user confirmation).
+
+### Change: fixed command list
+- Decision 7 revised: fixed `ALLOWED_COMMANDS` in `config.py` (`pytest`, `python -m pytest`, `python3 -m pytest`, `npm test`). Agent runs only these. `--test-cmd` flag dropped.
+- `repo_inspector` picks one from the list by heuristics; else the model picks from the list. No user confirmation needed.
+- 88 tests passing.
