@@ -9,7 +9,7 @@ output, never from what the model says it did.
 ```
 cli ─► config (.env) ─► workspace: clean-tree check ─► create model client
     ─► workspace: new branch agent/<slug> ─► repo_inspector: files, docs, language, test command
-    ─► skills: read the agent's own skill folder
+    ─► skills: read the agent's own skill folder ─► memory: read this repo's saved notes
     ─► agent_loop   (before every model call: clear old tool results; summarize if too big)
          PLAN     read-only tools + submit_plan  (questions asked, or recorded as assumptions)
          settle the test command (detected / model picks from list / model suggests + user approves)
@@ -36,6 +36,7 @@ Stops on: all tests pass, repairs used up, 30 tool calls used, model refusal, or
 | `run_command` | edit | Only allowlisted commands, exact match |
 | `submit_plan` | plan | Ends planning: summary, steps, files, test command, assumptions, questions |
 | `load_skill` | plan, edit | Returns one skill's how-to text; offered only when skills exist |
+| `save_note` | edit | Saves one short note about the repo for later runs; max 3 per run |
 
 Tool errors (bad path, no match, command not allowed) go back to the model as results; they never
 crash the run. Output to the model is cut to 10k characters (head + tail); logs keep everything.
@@ -65,6 +66,17 @@ description; the model opens one with `load_skill` when it fits. Bad skill files
 logged at setup. Skills come only from the agent's own folder, never the target repo, so repo text
 cannot become instructions. Starter skills: `fix-failing-pytest`, `minimal-diff`.
 
+## Repo memory
+
+The agent can save short notes about a repo while it edits (`save_note`, edit and repair phases
+only), and the next run on the same repo shows them in its first message. Notes live in the agent's
+own `memory/` folder (gitignored), one file per repo named `<folder>-<hash of the full path>.md`,
+never inside the repo. Each note is one dated line of at most 200 characters, written to disk right
+away; at most 3 per run (`max_notes_per_run`), and the file keeps the newest 10 (`notes_kept`), all
+of which are shown. Notes that redaction would change (secrets) are refused. Because the model writes
+notes from what it read, they could carry injected text into later runs, so they are shown labelled
+"may be outdated and were not checked; the code wins". They are also repeated in a summary message.
+
 ## Safety boundaries
 
 - **Inside the repo only:** every path is resolved (symlinks followed) and must stay under the repo
@@ -77,7 +89,8 @@ cannot become instructions. Starter skills: `fix-failing-pytest`, `minimal-diff`
 - **Secrets:** the key comes from the environment only; logs, report and patch are redacted.
 - **Bounded:** 30 tool calls, 3 repair attempts, 3 history summaries, timeouts on commands and
   model requests.
-- **Instructions:** skills are read only from the agent's own folder.
+- **Instructions:** skills are read only from the agent's own folder. Repo notes are model-written,
+  capped and labelled as unchecked; secret-looking notes are refused.
 
 ## Old vs new test failures
 
@@ -113,6 +126,7 @@ relates to the task, and otherwise to make no edits and say why. A round without
 | `agent_loop.py` | Setup, the phases above, summarizing a history that got too big |
 | `context.py` | Clearing old tool results, summary request, token estimate |
 | `skills.py` | Reads and checks skill folders, formats the skill list |
+| `memory.py` | Per-repo notes file: path, saving with limits, formatting for the model |
 | `verifier.py` | Baseline, failure parsing, comparison |
 | `reporter.py` | Evidence-only report with an "Unresolved issues" section |
 | `run_log.py` | Redacted JSONL events and a readable log |

@@ -23,6 +23,7 @@ Status: design only. Decisions recorded 2026-12-09 (see Section 5).
 | 13 | Clearing old tool results | On a copy before each model call: results older than the last 6 (`Config.keep_recent_tool_results`) and over 200 chars become a placeholder; `submit_plan` and `load_skill` never cleared |
 | 14 | Summarizing a too-big history | **A/A/A**: trigger on last reply's `input_tokens` > 50k (chars/4 estimate if 0); model summary + agent-tracked facts; whole history replaced by one user message; max 3 per run (Config fields only) |
 | 15 | Skills | **A/A/yes/A**: agent's own `mini_agent/skills/<name>/SKILL.md` only (header `name` + `description`); start message lists name + description; read-only `load_skill` in every phase, counted in the budget; after a summary, loaded skill names listed as facts |
+| 16 | Repo memory | **A**: `memory/<folder>-<path hash>.md` in the agent's folder (gitignored); `save_note` in edit/repair only, counted in the budget, saved at once; max 3 notes per run, newest 10 kept and shown; one line, 200 chars, secrets refused; shown labelled as unchecked |
 
 ---
 
@@ -49,6 +50,7 @@ mini_agent/
   agent_loop.py     orchestrates the phases
   context.py        keeps the history sent to the model small
   skills.py         reads skill folders (skills/<name>/SKILL.md)
+  memory.py         per-repo notes saved between runs (memory/, outside the repo)
   verifier.py       baseline vs after-change test comparison
   run_log.py        readable execution log
   reporter.py       final summary
@@ -334,6 +336,15 @@ Not yet confirmed against the real Gemini API: the summary request is a user mes
 | Format | **A**: folder per skill with `SKILL.md`, `---` header with `name` (= folder) and one-line `description` | B: names only |
 | Tool | `load_skill(name)`: read-only, every phase, counts toward the tool budget; offered only when skills exist | separate budget |
 | After a summary | **A**: skill list repeated; loaded skill names listed as facts | B: paste full skill text into the summary |
+
+### Decision 16: Repo memory
+
+| Question | Chosen | Alternative |
+|---|---|---|
+| Which file | **A**: `<folder>-<sha256 of full path>.md`: easy to find, predictable | B: keyed by first commit (survives moves and re-clones) |
+| When notes may be saved | edit and repair phases only (`save_note` not offered while planning) | every phase |
+| Limits | 3 new notes per run; newest 10 kept and all shown; one line, 200 chars; secret-looking notes refused | larger file, show a subset |
+| How shown | first message and summary message, labelled "may be outdated, not checked; the code wins" | as plain instructions (notes are model-written from repo text, so a prompt-injection path) |
 
 ---
 
