@@ -145,3 +145,9 @@ class RunResult:
     text_log: str = ""
     baseline: TestOutcome | None = None  # tests before any edit
     comparison: Comparison | None = None  # last after-edit run vs baseline
+    task: str = ""
+    start_branch: str = ""
+    start_commit: str = ""
+    report: str = ""  # final summary text, built by reporter from evidence
+    report_path: str = ""
+    patch_path: str = ""

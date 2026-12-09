@@ -5,10 +5,12 @@ never from the model's own words.
 """
 
 from dataclasses import replace
+from pathlib import Path
 
 from mini_agent.command_runner import CommandNotAllowed, CommandRunner
 from mini_agent.llm_client import LLMError, assistant_message, create_client
 from mini_agent.models import Message, RunResult, ToolSpec
+from mini_agent.reporter import build_report
 from mini_agent.repo_inspector import DETECTED, PICK_FROM_LIST, format_repo_context, inspect_repo
 from mini_agent.run_log import DEFAULT_LOGS_DIR, RunLog
 from mini_agent.tools import Tools, format_command_output, truncate_middle
@@ -68,7 +70,7 @@ SUBMIT_PLAN_SPEC = ToolSpec(
 
 
 def run_agent(repo_path, task, config, interactive, client=None, ask=input, logs_dir=DEFAULT_LOGS_DIR, console=None):
-    """Set up the repo, run the loop, commit on the agent branch. Returns a RunResult.
+    """Set up the repo, run the loop, commit on the agent branch, write the report. Returns a RunResult.
 
     Raises WorkspaceError (dirty tree, branch exists, ...) or LLMError (provider not available)
     before anything in the repo changes.
@@ -109,15 +111,37 @@ def run_agent(repo_path, task, config, interactive, client=None, ask=input, logs
             log.info(FINISH, f"committed {commit[:12]} on {branch}")
         else:
             log.info(FINISH, "no files changed; nothing committed")
-        return replace(
+        result = replace(
             result,
             branch=branch,
             commit=commit,
             jsonl_log=str(log.jsonl_path),
             text_log=str(log.text_path),
+            task=task,
+            start_branch=snapshot.branch,
+            start_commit=snapshot.head_commit,
         )
+        return write_report(result, workspace, config, log)
     finally:
         log.close()
+
+
+def write_report(result, workspace, config, log):
+    """Save the patch and the evidence-based report next to the log files (both redacted)."""
+    base_path = log.jsonl_path.with_suffix("")
+    diff_text = workspace.diff(result.start_commit)
+    patch_path = ""
+    if diff_text:
+        patch_path = str(base_path.with_suffix(".patch"))
+        Path(patch_path).write_text(log.redact(diff_text), encoding="utf-8")
+    result = replace(result, patch_path=patch_path)
+
+    changed_files = workspace.changed_files(result.start_commit)
+    report = log.redact(build_report(result, changed_files, config.max_tool_calls, config.max_repair_attempts))
+    report_path = base_path.parent / f"{base_path.name}-report.md"
+    report_path.write_text(report, encoding="utf-8")
+    log.event("report", FINISH, f"report saved to {report_path}", data={"changed_files": changed_files})
+    return replace(result, report=report, report_path=str(report_path))
 
 
 def commit_message(task, status):

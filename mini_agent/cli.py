@@ -83,13 +83,5 @@ def main(argv=None):
 
 def print_result(result):
     print()
-    print(f"status:     {result.status}")
-    print(f"branch:     {result.branch}")
-    print(f"commit:     {result.commit or '(no changes)'}")
-    print(f"test:       {result.test_command or '(none)'} - {result.test_command_note}")
-    print(f"test runs:  {len(result.test_runs)}, repairs: {result.repair_attempts}, tool calls: {result.tool_calls_used}")
-    if result.comparison is not None and result.comparison.still_failing:
-        print(f"still failing (failed before the change too): {', '.join(result.comparison.still_failing)}")
-    if result.error:
-        print(f"error:      {result.error}")
-    print(f"log:        {result.text_log}")
+    print(result.report)
+    print(f"Report saved to {result.report_path}")

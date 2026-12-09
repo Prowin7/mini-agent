@@ -195,3 +195,30 @@ def test_commit_refused_if_branch_changed(repo):
     with pytest.raises(WorkspaceError, match="refusing to commit"):
         workspace.commit_all("x")
     assert git_output(repo, "rev-parse", base.branch) == base.head_commit
+
+
+# --- changed_files / diff ---
+
+def test_changed_files_and_diff_since_start(repo):
+    workspace = Workspace(repo)
+    start = git_output(repo, "rev-parse", "HEAD")
+    workspace.create_agent_branch("change things")
+    (repo / "app.py").write_text("print('bye')\n")
+    (repo / "new.py").write_text("x = 1\n")
+    git(repo, "mv", ".gitignore", "ignore.txt")
+    workspace.commit_all("agent change")
+
+    changes = workspace.changed_files(start)
+    assert ("M", "app.py") in changes
+    assert ("A", "new.py") in changes
+    assert ("R", "ignore.txt") in changes
+    diff_text = workspace.diff(start)
+    assert "+print('bye')" in diff_text
+    assert diff_text.endswith("\n")
+
+
+def test_no_changes_gives_empty_diff(repo):
+    workspace = Workspace(repo)
+    start = git_output(repo, "rev-parse", "HEAD")
+    assert workspace.changed_files(start) == []
+    assert workspace.diff(start) == ""

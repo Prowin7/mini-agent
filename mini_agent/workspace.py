@@ -142,6 +142,23 @@ class Workspace:
         self.run_git(["commit", "-m", message])
         return self.run_git(["rev-parse", "HEAD"])
 
+    def changed_files(self, base_commit):
+        """(status letter, path) for each file that differs between base_commit and HEAD."""
+        output = self.run_git(["diff", "--name-status", base_commit, "HEAD"])
+        changes = []
+        for line in output.splitlines():
+            parts = line.split("\t")
+            # Renames look like "R100<TAB>old<TAB>new"; keep the new path.
+            changes.append((parts[0][0], parts[-1]))
+        return changes
+
+    def diff(self, base_commit):
+        """Full diff from base_commit to HEAD, as a patch."""
+        diff_text = self.run_git(["diff", base_commit, "HEAD"])
+        if diff_text:
+            diff_text += "\n"
+        return diff_text
+
     def run_git(self, args):
         """Run one git command in the repo and return trimmed stdout. Callers pass fixed commands only."""
         try:

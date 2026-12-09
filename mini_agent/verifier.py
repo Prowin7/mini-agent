@@ -114,6 +114,8 @@ def describe_outcome(outcome):
 
 def describe_comparison(comparison):
     if comparison.status == PASS:
+        if comparison.fixed:
+            return f"all tests pass; fixed: {', '.join(comparison.fixed)}"
         return "all tests pass"
     if not comparison.names_known:
         return "tests fail and old vs new failures cannot be told apart"

@@ -36,6 +36,8 @@ def make_result(status):
         branch="agent/fix-the-bug",
         commit="abc123",
         text_log="logs/run.log",
+        report="# Mini-agent report\n- Status: **done**\n",
+        report_path="logs/run-report.md",
     )
 
 
@@ -57,8 +59,8 @@ def test_valid_run_prints_result_without_key(git_repo, valid_env, fake_run, caps
     exit_code = cli.main([str(git_repo), "fix the bug"])
     output = capsys.readouterr()
     assert exit_code == cli.EXIT_OK
-    assert "status:     done" in output.out
-    assert "agent/fix-the-bug" in output.out
+    assert "Status: **done**" in output.out
+    assert "logs/run-report.md" in output.out
     assert fake_run[1][0]["task"] == "fix the bug"
     assert fake_run[1][0]["interactive"] is True
     assert FAKE_KEY not in output.out

@@ -464,6 +464,15 @@ def test_run_agent_works_on_new_branch_and_commits(tmp_path):
     log_text = Path(result.jsonl_log).read_text()
     assert SECRET not in log_text
 
+    report = Path(result.report_path).read_text()
+    assert report == result.report
+    assert "- modified: notes.txt" in report
+    assert "Status: **unverified**" in report
+    patch = Path(result.patch_path).read_text()
+    assert "+bye [REDACTED]" in patch  # the model wrote the key into the file; report files never show it
+    assert SECRET not in report
+    assert SECRET not in patch
+
 
 def test_run_agent_refuses_dirty_tree_before_anything(tmp_path):
     repo = make_repo(tmp_path / "dirty-repo", {"notes.txt": "hello\n"})

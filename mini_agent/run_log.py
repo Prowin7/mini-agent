@@ -123,6 +123,10 @@ class RunLog:
         self.write_screen(header, record["body"])
         return record
 
+    def redact(self, text):
+        """Same redaction as the log, for files written next to it (report, patch)."""
+        return redact_text(text, self.secrets)
+
     def info(self, phase, message):
         return self.event("info", phase, message)
 
