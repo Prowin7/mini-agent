@@ -17,6 +17,7 @@ AGENT_BRANCH_PREFIX = "agent/"
 MAX_SLUG_WORDS = 6
 MAX_SLUG_LENGTH = 50
 FALLBACK_SLUG = "task"
+DETACHED_HEAD = "(detached)"  # how git status --porcelain=v2 names a detached HEAD
 
 
 class WorkspaceError(Exception):
@@ -112,7 +113,7 @@ class Workspace:
     def create_agent_branch(self, task):
         """Create and switch to agent/<slug> from the current branch. Refuse if it already exists.
 
-        Call only after require_clean_tree(). Nothing ever switches back.
+        Call only after require_clean_tree(). The only switch back is delete_empty_agent_branch().
         """
         branch_name = make_branch_name(task)
         if self.run_git(["branch", "--list", branch_name]):
@@ -141,6 +142,30 @@ class Workspace:
         self.run_git(["add", "--all"])
         self.run_git(["commit", "-m", message])
         return self.run_git(["rev-parse", "HEAD"])
+
+    def delete_empty_agent_branch(self, snapshot):
+        """Go back to where the run started and delete the agent branch, only if it holds no work.
+
+        Refuses if the branch has commits or uncommitted changes. Used when a run changed nothing.
+        """
+        if self.agent_branch is None:
+            raise WorkspaceError("No agent branch was created; nothing to delete.")
+        current_branch = self.run_git(["rev-parse", "--abbrev-ref", "HEAD"])
+        if current_branch != self.agent_branch:
+            raise WorkspaceError(f"Expected to be on {self.agent_branch} but on {current_branch}; not deleting.")
+        if self.run_git(["status", "--porcelain"]):
+            raise WorkspaceError(f"{self.agent_branch} has uncommitted changes; not deleting.")
+        if self.run_git(["rev-parse", "HEAD"]) != snapshot.head_commit:
+            raise WorkspaceError(f"{self.agent_branch} has commits; not deleting.")
+
+        if snapshot.branch == DETACHED_HEAD:
+            self.run_git(["switch", "--detach", snapshot.head_commit])
+        else:
+            self.run_git(["switch", snapshot.branch])
+        self.run_git(["branch", "-d", self.agent_branch])  # -d refuses to drop unmerged work
+        deleted_branch = self.agent_branch
+        self.agent_branch = None
+        return deleted_branch
 
     def changed_files(self, base_commit):
         """(status letter, path) for each file that differs between base_commit and HEAD."""

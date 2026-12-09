@@ -148,6 +148,7 @@ class RunResult:
     task: str = ""
     start_branch: str = ""
     start_commit: str = ""
+    branch_deleted: bool = False  # the run changed nothing, so the empty agent branch was removed
     report: str = ""  # final summary text, built by reporter from evidence
     report_path: str = ""
     patch_path: str = ""

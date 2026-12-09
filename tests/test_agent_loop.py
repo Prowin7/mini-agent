@@ -474,6 +474,35 @@ def test_run_agent_works_on_new_branch_and_commits(tmp_path):
     assert SECRET not in patch
 
 
+def test_run_with_no_changes_deletes_the_agent_branch(tmp_path):
+    repo = make_repo(tmp_path / "quiet-repo", {"notes.txt": "hello\n"})
+    start_branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+    client = FakeClient([reply(plan(summary="Nothing to do")), reply(text="Already done.")])
+    config = Config(provider="gemini", model="test-model", api_key=SECRET)
+    result = run_agent(repo, "say hello", config, False, client=client, logs_dir=tmp_path / "logs", console=io.StringIO())
+
+    assert result.commit is None
+    assert result.branch_deleted
+    assert git(repo, "rev-parse", "--abbrev-ref", "HEAD") == start_branch
+    assert git(repo, "branch", "--list", "agent/*") == ""
+    assert "deleted the empty branch agent/say-hello" in result.report
+
+
+def test_model_retries_are_logged(tmp_path):
+    repo = make_repo(tmp_path / "retry-repo", {"notes.txt": "hello\n"})
+
+    class RetryingClient(FakeClient):
+        def chat(self, system, messages, tools):
+            if not self.requests:
+                self.on_retry("Gemini API error 503 UNAVAILABLE: busy - retry 1 of 2 in 2s")
+            return super().chat(system, messages, tools)
+
+    client = RetryingClient([reply(plan()), reply(text="nothing")])
+    config = Config(provider="gemini", model="test-model", api_key=SECRET)
+    result = run_agent(repo, "say hi", config, False, client=client, logs_dir=tmp_path / "logs", console=io.StringIO())
+    assert "retry 1 of 2 in 2s" in Path(result.text_log).read_text()
+
+
 def test_run_agent_refuses_dirty_tree_before_anything(tmp_path):
     repo = make_repo(tmp_path / "dirty-repo", {"notes.txt": "hello\n"})
     (repo / "scratch.txt").write_text("my work")

@@ -39,6 +39,8 @@ def build_report(result, changed_files, max_tool_calls, max_repair_attempts):
     lines.append(f"- Started from: {result.start_branch} at {result.start_commit[:12]}")
     if result.commit:
         lines.append(f"- Changes committed on: {result.branch} at {result.commit[:12]}")
+    elif result.branch_deleted:
+        lines.append(f"- No files changed: deleted the empty branch {result.branch}; repo is back on {result.start_branch}")
     else:
         lines.append(f"- Branch: {result.branch} (no commit: no files changed)")
     lines.append("")

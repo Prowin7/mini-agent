@@ -15,7 +15,7 @@ from mini_agent.repo_inspector import DETECTED, PICK_FROM_LIST, format_repo_cont
 from mini_agent.run_log import DEFAULT_LOGS_DIR, RunLog
 from mini_agent.tools import Tools, format_command_output, truncate_middle
 from mini_agent.verifier import NO_NEW_FAILURES, PASS, Verifier, compare, describe_comparison, describe_outcome
-from mini_agent.workspace import Workspace
+from mini_agent.workspace import Workspace, WorkspaceError
 
 SETUP = "setup"
 PLAN = "plan"
@@ -81,6 +81,7 @@ def run_agent(repo_path, task, config, interactive, client=None, ask=input, logs
         client = create_client(config)  # before the branch, so a missing SDK leaves no branch behind
 
     log = RunLog([config.api_key], logs_dir, console)
+    client.on_retry = lambda message: log.info("model", message)
     try:
         log.info(SETUP, f"repo {workspace.root} on branch {snapshot.branch} at {snapshot.head_commit[:12]}")
         log.info(SETUP, f"task: {task}")
@@ -107,13 +108,15 @@ def run_agent(repo_path, task, config, interactive, client=None, ask=input, logs
         result = loop.run(task)
 
         commit = workspace.commit_all(commit_message(task, result.status))
+        branch_deleted = False
         if commit:
             log.info(FINISH, f"committed {commit[:12]} on {branch}")
         else:
-            log.info(FINISH, "no files changed; nothing committed")
+            branch_deleted = delete_empty_branch(workspace, snapshot, log)
         result = replace(
             result,
             branch=branch,
+            branch_deleted=branch_deleted,
             commit=commit,
             jsonl_log=str(log.jsonl_path),
             text_log=str(log.text_path),
@@ -124,6 +127,17 @@ def run_agent(repo_path, task, config, interactive, client=None, ask=input, logs
         return write_report(result, workspace, config, log)
     finally:
         log.close()
+
+
+def delete_empty_branch(workspace, snapshot, log):
+    """No files changed: remove the empty agent branch so the same task can run again."""
+    try:
+        deleted_branch = workspace.delete_empty_agent_branch(snapshot)
+    except WorkspaceError as error:
+        log.info(FINISH, f"no files changed; kept the agent branch ({error})")
+        return False
+    log.info(FINISH, f"no files changed; deleted empty branch {deleted_branch}, back on {snapshot.branch}")
+    return True
 
 
 def write_report(result, workspace, config, log):

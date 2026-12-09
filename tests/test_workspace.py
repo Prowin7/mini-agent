@@ -222,3 +222,46 @@ def test_no_changes_gives_empty_diff(repo):
     start = git_output(repo, "rev-parse", "HEAD")
     assert workspace.changed_files(start) == []
     assert workspace.diff(start) == ""
+
+
+# --- delete_empty_agent_branch ---
+
+def test_deletes_empty_branch_and_goes_back(repo):
+    workspace = Workspace(repo)
+    snapshot = workspace.require_clean_tree()
+    workspace.create_agent_branch("do nothing")
+    assert workspace.delete_empty_agent_branch(snapshot) == "agent/do-nothing"
+    assert git_output(repo, "rev-parse", "--abbrev-ref", "HEAD") == snapshot.branch
+    assert git_output(repo, "branch", "--list", "agent/*") == ""
+
+
+def test_keeps_branch_with_commits(repo):
+    workspace = Workspace(repo)
+    snapshot = workspace.require_clean_tree()
+    workspace.create_agent_branch("real work")
+    (repo / "app.py").write_text("print('changed')\n")
+    workspace.commit_all("agent change")
+    with pytest.raises(WorkspaceError, match="has commits"):
+        workspace.delete_empty_agent_branch(snapshot)
+    assert git_output(repo, "rev-parse", "--abbrev-ref", "HEAD") == "agent/real-work"
+
+
+def test_keeps_branch_with_uncommitted_changes(repo):
+    workspace = Workspace(repo)
+    snapshot = workspace.require_clean_tree()
+    workspace.create_agent_branch("half done")
+    (repo / "app.py").write_text("print('changed')\n")
+    with pytest.raises(WorkspaceError, match="uncommitted"):
+        workspace.delete_empty_agent_branch(snapshot)
+    assert (repo / "app.py").read_text() == "print('changed')\n"
+
+
+def test_detached_start_goes_back_to_the_same_commit(repo):
+    start = git_output(repo, "rev-parse", "HEAD")
+    git(repo, "switch", "--detach", start)
+    workspace = Workspace(repo)
+    snapshot = workspace.require_clean_tree()
+    workspace.create_agent_branch("detached run")
+    workspace.delete_empty_agent_branch(snapshot)
+    assert git_output(repo, "rev-parse", "HEAD") == start
+    assert git_output(repo, "branch", "--list", "agent/*") == ""
