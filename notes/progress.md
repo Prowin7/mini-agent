@@ -92,3 +92,14 @@
 - Added `RunResult` to `models.py`. 22 new tests (fake model, real temp git repos); 155 passing.
 - Picks made without asking (for review): commit even when tests fail; pass = exit code 0 until `verifier`; text-only plan accepted as the plan.
 - Next: `verifier` (Decision 12: old vs new failures).
+
+### Real run 1 (Gemini)
+- Demo repo `/tmp/mini-agent-demo` (average divided by len-1, 2 failing tests). Result `done`, 4 tool calls, 0 repairs, ~8.8k tokens in. Fix committed on `agent/fix-the-bug-in-average-so`; master untouched; no key in logs.
+
+### Step 9: verifier (done)
+- Decision 12 closed: parse pytest names + exit-code fallback; success = all tests pass.
+- Changed after review: a test that failed before and still fails means the fix didn't work, so it gets a repair too. Repairs used up with only old failures → `old_failures_remain` (exit 3); with new ones → `tests_failing`.
+- Repair prompt: fix old failures only if related to the task; otherwise make no edits and say why. A repair round with no edits stops repairs (same files would give the same result).
+- `mini_agent/verifier.py`; `TestOutcome`, `Comparison` in `models.py`; baseline + compare wired into `agent_loop`; repair prompt names new vs old failures.
+- 19 new tests; 174 passing.
+- Next: `reporter`.

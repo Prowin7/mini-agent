@@ -19,7 +19,7 @@ Status: design only. Decisions recorded 2026-12-09 (see Section 5).
 | 9 | Ambiguous tasks | **C**: ask in terminal; `--non-interactive` → state assumption and continue |
 | 10 | Budgets | 30 tool calls, 3 repair attempts, 120s command timeout, 10,000 chars of output to the model (in `config.py`) |
 | 11 | Logs | **B**: JSONL events + readable text view |
-| 12 | Pre-existing vs new failures | **OPEN**: decide from real failures when building `verifier` |
+| 12 | Pre-existing vs new failures | Baseline run before edits; compare pytest `FAILED`/`ERROR` names from the short summary; no readable names → exit code only (any failure counts as new). Success = all tests pass (`done`). Any remaining failure, old or new, gets a repair; the prompt says fix old failures only if related to the task, else make no edits and say why. A repair round with no edits ends repairs. Repairs used up: only old failures left → `old_failures_remain`, else `tests_failing` (both exit 3). |
 
 ---
 
@@ -59,7 +59,7 @@ mini_agent/
 | `command_runner.py` | Runs one command: no shell, cwd = repo, own process group (timeout kills children too), captures exit code + stdout + stderr. Command must exactly match the allowlist (no extra args). Strips API key env vars. Keeps full output; the 10k cap is applied in `tools` when output goes to the model, so `verifier` still sees everything. | `run(cmd) -> CommandResult` | Interpreting test results |
 | `llm_client.py` | `create_client(config)` factory returns `GeminiClient`, `AnthropicClient` or `OpenAIClient`. All share one `chat()` method that takes and returns neutral types, so `agent_loop` never sees provider formats. Counts tokens for cost reporting. | Factory + 3 clients + neutral types | Business logic, retries of tool calls |
 | `agent_loop.py` | `run_agent()` does setup (clean check, client, branch, inspect), runs `AgentLoop`, then one commit on the agent branch. `AgentLoop.run()`: PLAN (read-only tools + `submit_plan`) → questions (asked, or recorded as unanswered in `--non-interactive`) → test command (detected / model picks from list / model suggests + user approves) → EDIT until the model stops calling tools → run tests → REPAIR up to 3 times. Stops on budget (30 tool calls, `submit_plan` not counted), refusal or model error; tests still run after a budget stop if edits started. Pass = exit code 0 (verifier will refine). | `run_agent()`, `AgentLoop`, `RunResult` | Tool internals, judging old vs new failures |
-| `verifier.py` | Runs the test command **before** any edit (baseline) and **after** each edit round. Compares: which failures are pre-existing vs newly introduced. | `Baseline`, `compare(before, after)` | Fixing code |
+| `verifier.py` | `Verifier.run()` runs + logs the test command, returns `TestOutcome` (passed, failing ids, names_known). `parse_failures()` reads pytest's short summary. `compare(baseline, after)` → `Comparison` (pass / no_new_failures / new_failures, plus new, still failing, fixed). Baseline runs after the test command is settled (end of PLAN), before any edit. | `Verifier`, `compare()` | Fixing code |
 | `run_log.py` | `RunLog.event()` writes one redacted JSON line to `logs/<timestamp>.jsonl` (the record of the run) and a readable line to `logs/<timestamp>.log` and the screen. Helpers: `info()`, `model_reply()`, `tool_call()`. Redacts the configured API key and key-like patterns (AIza…, sk-…, ghp_…). Screen shows up to 10 lines per event; files keep everything, including full command output past the 10k model cut. Same-second runs get `-2`, `-3` names. | The event list | Formatting the final summary |
 | `reporter.py` | Builds the final summary **from recorded evidence** (log events, `git diff`, verifier results), not from the model's own claims. | `build_report()` | Running anything new |
 
@@ -136,7 +136,8 @@ All of these live in `mini_agent/models.py` (decided 2026-12-09). Settings (`Con
 | `GitSnapshot` | branch, head_commit (tree is clean by rule) | workspace → reporter (diff base) |
 | `ToolResult` | ok, output, error, truncated | tools → loop, log |
 | `CommandResult` | cmd, exit_code, stdout, stderr, duration, timed_out | runner → verifier, log |
-| `TestOutcome` | passed, failing_test_names, raw_output | verifier → loop, reporter |
+| `TestOutcome` | command_result, passed, failures, names_known | verifier → loop, reporter |
+| `Comparison` | status, new_failures, still_failing, fixed, names_known | verifier → loop, reporter |
 | `Plan` | summary, files, steps, assumptions, open_questions | model (phase 1) → log, reporter |
 | `RunResult` | status, plan, test_command (+ note), test_runs, repair_attempts, tool_calls_used, questions_and_answers, model_summary (claim only), error, branch, commit, log paths | agent_loop → cli, reporter |
 | `RunReport` | files_changed, diff, commands_run, final_status, assumptions, limitations | reporter → console / file |
