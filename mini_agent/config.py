@@ -22,11 +22,22 @@ class ConfigError(Exception):
     """Raised when required settings are missing or invalid. Never contains the key."""
 
 
+# Budgets (Decision 10).
+MAX_TOOL_CALLS = 30
+MAX_REPAIR_ATTEMPTS = 3
+COMMAND_TIMEOUT_SECONDS = 120
+MAX_OUTPUT_CHARS = 10_000
+
+
 @dataclass(frozen=True)
 class Config:
     provider: str
     model: str
     api_key: str = field(repr=False)
+    max_tool_calls: int = MAX_TOOL_CALLS
+    max_repair_attempts: int = MAX_REPAIR_ATTEMPTS
+    command_timeout_seconds: int = COMMAND_TIMEOUT_SECONDS
+    max_output_chars: int = MAX_OUTPUT_CHARS
 
 
 def load_env_file():
