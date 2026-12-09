@@ -42,6 +42,7 @@ mini_agent/
   tools.py          tool schemas and implementations
   command_runner.py runs subprocesses safely
   llm_client.py     talks to the model API
+  models.py         data objects shared between modules (no logic)
   agent_loop.py     orchestrates the phases
   verifier.py       baseline vs after-change test comparison
   run_log.py        readable execution log
@@ -126,6 +127,8 @@ Stop conditions (any one ends the loop):
 ---
 
 ## 4. Main data objects
+
+All of these live in `mini_agent/models.py` (decided 2026-12-09). Settings (`Config`) and errors stay in their own modules.
 
 | Object | Fields (approx.) | Produced by → used by |
 |---|---|---|

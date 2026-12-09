@@ -48,3 +48,7 @@
 - Choices: exact allowlist match; strip API key env vars.
 - Added `mini_agent/command_runner.py` + tests; 54 tests passing.
 - Next: `tools`.
+
+### Refactor: models.py
+- Data objects shared between modules now live in `mini_agent/models.py` (moved `GitSnapshot`, `CommandResult`). `Config` and errors stay in their modules.
+- No behaviour change; 54 tests passing.
