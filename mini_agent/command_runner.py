@@ -10,7 +10,6 @@ import signal
 import subprocess
 import time
 
-from mini_agent.config import PROVIDER_KEY_VARS
 from mini_agent.models import CommandResult
 
 # The Gemini SDK also reads GOOGLE_API_KEY, so strip it too.
@@ -32,8 +31,6 @@ def parse_command(command):
 
 
 def is_secret_var(name):
-    if name in PROVIDER_KEY_VARS.values():
-        return True
     if name in EXTRA_SECRET_VARS:
         return True
     return name.endswith("_API_KEY")

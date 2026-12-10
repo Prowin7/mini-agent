@@ -57,7 +57,7 @@ def setup(tmp_path):
 
 
 def ask(tools, log, client, **config_overrides):
-    config = Config(provider="gemini", model="m", api_key="k", **config_overrides)
+    config = Config(model="m", api_key="k", **config_overrides)
     return run_helper(client, tools, "Where is add?", "Repo context here", config, log)
 
 

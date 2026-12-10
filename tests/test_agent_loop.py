@@ -135,7 +135,7 @@ def make_loop(repo, tmp_path):
     def build(replies, command_choice=DETECTED, interactive=False, answers=(), test_command=CHECK, skills=(), **config_overrides):
         settings = {"allowed_commands": (CHECK, NAMED_CHECK)}
         settings.update(config_overrides)
-        config = Config(provider="gemini", model="test-model", api_key=SECRET, **settings)
+        config = Config(model="test-model", api_key=SECRET, **settings)
         if command_choice != DETECTED:
             test_command = None
         context = RepoContext(
@@ -634,7 +634,7 @@ def test_run_agent_works_on_new_branch_and_commits(tmp_path):
         reply(call("edit_file", path="notes.txt", old_text="hello", new_text=f"bye {SECRET}")),
         reply(text="done"),
     ])
-    config = Config(provider="gemini", model="test-model", api_key=SECRET)
+    config = Config(model="test-model", api_key=SECRET)
     result = run_agent(repo, "say bye in notes", config, False, client=client, logs_dir=tmp_path / "logs", console=io.StringIO())
 
     assert result.status == "unverified"
@@ -664,7 +664,7 @@ def save_note_call(text):
 
 def test_note_saved_in_one_run_is_shown_in_the_next(tmp_path):
     repo = make_repo(tmp_path / "remember-repo", {"notes.txt": "hello\n"})
-    config = Config(provider="gemini", model="test-model", api_key=SECRET)
+    config = Config(model="test-model", api_key=SECRET)
     memory_dir = tmp_path / "memory"
 
     first_client = FakeClient([
@@ -692,7 +692,7 @@ def test_run_with_no_changes_deletes_the_agent_branch(tmp_path):
     repo = make_repo(tmp_path / "quiet-repo", {"notes.txt": "hello\n"})
     start_branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD")
     client = FakeClient([reply(plan(summary="Nothing to do")), reply(text="Already done.")])
-    config = Config(provider="gemini", model="test-model", api_key=SECRET)
+    config = Config(model="test-model", api_key=SECRET)
     result = run_agent(repo, "say hello", config, False, client=client, logs_dir=tmp_path / "logs", console=io.StringIO())
 
     assert result.commit is None
@@ -712,7 +712,7 @@ def test_model_retries_are_logged(tmp_path):
             return super().chat(system, messages, tools)
 
     client = RetryingClient([reply(plan()), reply(text="nothing")])
-    config = Config(provider="gemini", model="test-model", api_key=SECRET)
+    config = Config(model="test-model", api_key=SECRET)
     result = run_agent(repo, "say hi", config, False, client=client, logs_dir=tmp_path / "logs", console=io.StringIO())
     assert "retry 1 of 2 in 2s" in Path(result.text_log).read_text()
 
@@ -721,7 +721,7 @@ def test_run_agent_refuses_dirty_tree_before_anything(tmp_path):
     repo = make_repo(tmp_path / "dirty-repo", {"notes.txt": "hello\n"})
     (repo / "scratch.txt").write_text("my work")
     client = FakeClient([])
-    config = Config(provider="gemini", model="test-model", api_key=SECRET)
+    config = Config(model="test-model", api_key=SECRET)
     with pytest.raises(WorkspaceError):
         run_agent(repo, "say bye", config, False, client=client, logs_dir=tmp_path / "logs", console=io.StringIO())
     assert client.requests == []

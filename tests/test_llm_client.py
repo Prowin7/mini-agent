@@ -41,7 +41,7 @@ class FakeSdkClient:
 
 
 def gemini_config():
-    return Config(provider="gemini", model="gemini-test-model", api_key=FAKE_KEY)
+    return Config(model="gemini-test-model", api_key=FAKE_KEY)
 
 
 def make_client(responses, waits=None):

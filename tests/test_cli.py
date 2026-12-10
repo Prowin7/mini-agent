@@ -17,9 +17,8 @@ def git_repo(tmp_path):
 def valid_env(monkeypatch):
     # Never read the developer's real .env during tests.
     monkeypatch.setattr(cli, "load_env_file", lambda: None)
-    monkeypatch.setenv("MINI_AGENT_PROVIDER", "anthropic")
     monkeypatch.setenv("MINI_AGENT_MODEL", "some-model")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", FAKE_KEY)
+    monkeypatch.setenv("GEMINI_API_KEY", FAKE_KEY)
 
 
 def make_result(status):
@@ -121,7 +120,7 @@ def test_missing_arguments_exit_with_usage_error():
 
 
 def test_config_error(git_repo, valid_env, monkeypatch, capsys):
-    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    monkeypatch.delenv("GEMINI_API_KEY")
     exit_code = cli.main([str(git_repo), "fix the bug"])
     assert exit_code == cli.EXIT_CONFIG_ERROR
-    assert "ANTHROPIC_API_KEY" in capsys.readouterr().err
+    assert "GEMINI_API_KEY" in capsys.readouterr().err

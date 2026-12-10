@@ -5,7 +5,7 @@ repo, makes a plan, edits files through tools, runs the tests, repairs a bounded
 and writes a report built only from real evidence (git and captured command output).
 
 The agent loop is hand-written (no agent framework). The model is Google Gemini through the
-official `google-genai` SDK, behind a small provider-neutral client.
+official `google-genai` SDK.
 
 ## Prerequisites
 
@@ -31,7 +31,6 @@ Copy `.env.example` to `.env` and fill it in. `.env` is gitignored; the agent re
 `.env`, never one inside the target repository.
 
 ```
-MINI_AGENT_PROVIDER=gemini
 MINI_AGENT_MODEL=<a Gemini model id with function calling>
 GEMINI_API_KEY=<your key>
 ```

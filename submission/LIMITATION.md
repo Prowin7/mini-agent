@@ -35,8 +35,8 @@ the patch applies.
   continue from the last completed step instead of failing on "branch already exists".
 - **Stream model replies.** Streaming would separate "slow but working" from "stuck", so long
   answers are not cut off by a fixed timeout.
-- **A second provider.** The client is already provider-neutral; adding the Anthropic or OpenAI
-  client would allow falling back when one API is overloaded.
+- **A second provider.** Messages already use neutral types (`models.py`); adding an Anthropic or
+  OpenAI client would allow falling back when one API is overloaded.
 
 ## Other known limitations
 

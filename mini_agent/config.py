@@ -8,15 +8,8 @@ from dotenv import load_dotenv
 AGENT_ROOT = Path(__file__).resolve().parent.parent
 AGENT_ENV_FILE = AGENT_ROOT / ".env"
 
-PROVIDER_ENV_VAR = "MINI_AGENT_PROVIDER"
 MODEL_ENV_VAR = "MINI_AGENT_MODEL"
-
-# Each provider's own standard API key variable, as its SDK expects.
-PROVIDER_KEY_VARS = {
-    "gemini": "GEMINI_API_KEY",
-    "anthropic": "ANTHROPIC_API_KEY",
-    "openai": "OPENAI_API_KEY",
-}
+KEY_ENV_VAR = "GEMINI_API_KEY"
 
 
 class ConfigError(Exception):
@@ -49,7 +42,6 @@ ALLOWED_COMMANDS = (
 
 @dataclass(frozen=True)
 class Config:
-    provider: str
     model: str
     api_key: str = field(repr=False)
     max_tool_calls: int = MAX_TOOL_CALLS
@@ -78,23 +70,12 @@ def load_env_file():
 
 def load_config(environ):
     """Build a Config from a mapping of environment variables."""
-    provider = environ.get(PROVIDER_ENV_VAR, "").strip().lower()
-    if not provider:
-        raise ConfigError(f"{PROVIDER_ENV_VAR} is not set. Supported: {supported_providers()}.")
-    if provider not in PROVIDER_KEY_VARS:
-        raise ConfigError(f"Unknown provider '{provider}'. Supported: {supported_providers()}.")
-
     model = environ.get(MODEL_ENV_VAR, "").strip()
     if not model:
         raise ConfigError(f"{MODEL_ENV_VAR} is not set.")
 
-    key_var = PROVIDER_KEY_VARS[provider]
-    api_key = environ.get(key_var, "").strip()
+    api_key = environ.get(KEY_ENV_VAR, "").strip()
     if not api_key:
-        raise ConfigError(f"{key_var} is not set (required for provider '{provider}').")
+        raise ConfigError(f"{KEY_ENV_VAR} is not set.")
 
-    return Config(provider=provider, model=model, api_key=api_key)
-
-
-def supported_providers():
-    return ", ".join(sorted(PROVIDER_KEY_VARS))
+    return Config(model=model, api_key=api_key)

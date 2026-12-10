@@ -174,3 +174,9 @@
 - Deleted `LLMClient` base, `CLIENT_CLASSES`, `create_client()`; `agent_loop` builds `GeminiClient(config)` directly. Gemini is the only client, so the factory was dead weight.
 - Removed the 2 factory tests; 245 passing. Agent not run (no API credits).
 - Left as is: `MINI_AGENT_PROVIDER` / `PROVIDER_KEY_VARS` in config, and older notes that describe the factory.
+
+### Cleanup: removed provider setting
+- `MINI_AGENT_PROVIDER`, `PROVIDER_KEY_VARS` and `Config.provider` removed; config needs only `MINI_AGENT_MODEL` and `GEMINI_API_KEY`.
+- `command_runner.is_secret_var` drops the redundant provider-key check (`*_API_KEY` suffix already covers it).
+- Tests: removed 4 provider tests in `test_config.py`, switched config/cli tests to `GEMINI_API_KEY`, dropped `provider=` from `Config(...)` in tests. 241 passing.
+- Docs: `.env.example`, README, `requirements.txt`, LIMITATION.md updated.
