@@ -4,7 +4,7 @@ import json
 import pytest
 
 from mini_agent.models import ChatResponse, CommandResult, ToolCall, ToolResult
-from mini_agent.run_log import REDACTED, RunLog, redact_text
+from mini_agent.output.run_log import REDACTED, RunLog, redact_text
 
 SECRET = "my-configured-key-123456"
 

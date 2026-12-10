@@ -62,7 +62,7 @@ Two steps in `context.py` and `agent_loop.py`, both before each model call:
 
 ## Skills
 
-Short how-to notes in `mini_agent/skills/<name>/SKILL.md`, each with a `name` (same as the folder)
+Short how-to notes in `mini_agent/knowledge/skills/<name>/SKILL.md`, each with a `name` (same as the folder)
 and a one-line `description` in a `---` header. The first message lists every skill's name and
 description; the model opens one with `load_skill` when it fits. Bad skill files are skipped and
 logged at setup. Skills come only from the agent's own folder, never the target repo, so repo text

@@ -1,4 +1,4 @@
-from mini_agent.context import cleared_text, clear_old_tool_results, estimate_tokens
+from mini_agent.agent.context import cleared_text, clear_old_tool_results, estimate_tokens
 from mini_agent.models import Message, ToolCall
 
 LONG = "x" * 201

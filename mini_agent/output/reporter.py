@@ -5,7 +5,7 @@ The model's plan and its own summary are shown in clearly labelled sections and 
 used as evidence for anything else in the report.
 """
 
-from mini_agent.verifier import describe_comparison, describe_outcome
+from mini_agent.repo.verifier import describe_comparison, describe_outcome
 
 EARLY_STOP_STATUSES = ["budget_exhausted", "refused", "error"]
 

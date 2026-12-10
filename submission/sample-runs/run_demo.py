@@ -14,7 +14,7 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
-from mini_agent.agent_loop import run_agent
+from mini_agent.agent.agent_loop import run_agent
 from mini_agent.config import load_config, load_env_file
 
 DEMO_LIMITS = {

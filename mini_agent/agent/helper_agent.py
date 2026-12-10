@@ -4,10 +4,10 @@ The helper gets a fresh conversation, only list_files / search / read_file, its 
 and returns a short text answer. It cannot edit, run commands, save notes or ask another helper.
 """
 
-from mini_agent.context import clear_old_tool_results
-from mini_agent.llm_client import LLMError, assistant_message
+from mini_agent.agent.context import clear_old_tool_results
+from mini_agent.agent.llm_client import LLMError, assistant_message
 from mini_agent.models import Message, ToolResult, ToolSpec
-from mini_agent.tools import truncate_middle
+from mini_agent.repo.tools import truncate_middle
 
 HELPER = "helper"  # phase name in the log
 HELPER_TOOLS = ["list_files", "search", "read_file"]

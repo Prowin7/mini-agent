@@ -2,8 +2,8 @@ from datetime import date
 
 import pytest
 
-from mini_agent.memory import NoteRejected, RepoMemory, format_notes, memory_path
-from mini_agent.run_log import redact_text
+from mini_agent.knowledge.memory import NoteRejected, RepoMemory, format_notes, memory_path
+from mini_agent.output.run_log import redact_text
 
 SECRET = "configured-secret-key-123456"
 TODAY = date.today().isoformat()

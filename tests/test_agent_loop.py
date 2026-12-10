@@ -7,17 +7,17 @@ from pathlib import Path
 
 import pytest
 
-from mini_agent import agent_loop
-from mini_agent.agent_loop import AgentLoop, run_agent
-from mini_agent.command_runner import CommandRunner
+from mini_agent.agent import agent_loop
+from mini_agent.agent.agent_loop import AgentLoop, run_agent
+from mini_agent.repo.command_runner import CommandRunner
 from mini_agent.config import Config
-from mini_agent.context import SUMMARY_REQUEST, cleared_text
-from mini_agent.llm_client import LLMError
+from mini_agent.agent.context import SUMMARY_REQUEST, cleared_text
+from mini_agent.agent.llm_client import LLMError
 from mini_agent.models import ChatResponse, Message, RepoContext, Skill, ToolCall
-from mini_agent.repo_inspector import DETECTED, PICK_FROM_LIST, SUGGEST_AND_CONFIRM
-from mini_agent.run_log import RunLog
-from mini_agent.tools import Tools
-from mini_agent.workspace import Workspace, WorkspaceError
+from mini_agent.repo.repo_inspector import DETECTED, PICK_FROM_LIST, SUGGEST_AND_CONFIRM
+from mini_agent.output.run_log import RunLog
+from mini_agent.repo.tools import Tools
+from mini_agent.repo.workspace import Workspace, WorkspaceError
 
 SECRET = "configured-secret-key-123456"
 CHECK = f"{shlex.quote(sys.executable)} check.py"

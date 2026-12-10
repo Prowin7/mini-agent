@@ -3,11 +3,11 @@ import sys
 
 import pytest
 
-from mini_agent.command_runner import CommandRunner
-from mini_agent.memory import RepoMemory
+from mini_agent.repo.command_runner import CommandRunner
+from mini_agent.knowledge.memory import RepoMemory
 from mini_agent.models import Skill
-from mini_agent.tools import Tools, truncate_middle
-from mini_agent.workspace import Workspace
+from mini_agent.repo.tools import Tools, truncate_middle
+from mini_agent.repo.workspace import Workspace
 
 PYTHON = sys.executable
 PASSING_COMMAND = f"{PYTHON} -c \"print('all good')\""

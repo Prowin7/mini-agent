@@ -7,19 +7,19 @@ never from the model's own words.
 from dataclasses import replace
 from pathlib import Path
 
-from mini_agent.command_runner import CommandNotAllowed, CommandRunner
-from mini_agent.helper_agent import ASK_HELPER_SPEC, run_helper
-from mini_agent.context import SUMMARY_REQUEST, clear_old_tool_results, estimate_tokens
-from mini_agent.llm_client import GeminiClient, LLMError, assistant_message
-from mini_agent.memory import DEFAULT_MEMORY_DIR, RepoMemory, format_notes, memory_path
+from mini_agent.repo.command_runner import CommandNotAllowed, CommandRunner
+from mini_agent.agent.helper_agent import ASK_HELPER_SPEC, run_helper
+from mini_agent.agent.context import SUMMARY_REQUEST, clear_old_tool_results, estimate_tokens
+from mini_agent.agent.llm_client import GeminiClient, LLMError, assistant_message
+from mini_agent.knowledge.memory import DEFAULT_MEMORY_DIR, RepoMemory, format_notes, memory_path
 from mini_agent.models import Message, RunResult, ToolResult, ToolSpec
-from mini_agent.reporter import build_report
-from mini_agent.repo_inspector import DETECTED, PICK_FROM_LIST, format_repo_context, inspect_repo
-from mini_agent.run_log import DEFAULT_LOGS_DIR, RunLog
-from mini_agent.skills import format_skill_list, load_skills
-from mini_agent.tools import Tools, format_command_output, truncate_middle
-from mini_agent.verifier import NO_NEW_FAILURES, PASS, Verifier, compare, describe_comparison, describe_outcome
-from mini_agent.workspace import Workspace, WorkspaceError
+from mini_agent.output.reporter import build_report
+from mini_agent.repo.repo_inspector import DETECTED, PICK_FROM_LIST, format_repo_context, inspect_repo
+from mini_agent.output.run_log import DEFAULT_LOGS_DIR, RunLog
+from mini_agent.knowledge.skills import format_skill_list, load_skills
+from mini_agent.repo.tools import Tools, format_command_output, truncate_middle
+from mini_agent.repo.verifier import NO_NEW_FAILURES, PASS, Verifier, compare, describe_comparison, describe_outcome
+from mini_agent.repo.workspace import Workspace, WorkspaceError
 
 SETUP = "setup"
 PLAN = "plan"

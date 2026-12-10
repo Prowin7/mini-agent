@@ -2,7 +2,7 @@ import pytest
 
 from mini_agent import cli
 from mini_agent.models import RunResult
-from mini_agent.workspace import WorkspaceError
+from mini_agent.repo.workspace import WorkspaceError
 
 FAKE_KEY = "sk-test-not-a-real-key"
 

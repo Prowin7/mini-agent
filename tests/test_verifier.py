@@ -3,8 +3,8 @@ import io
 import pytest
 
 from mini_agent.models import CommandResult
-from mini_agent.run_log import RunLog
-from mini_agent.verifier import (
+from mini_agent.output.run_log import RunLog
+from mini_agent.repo.verifier import (
     NEW_FAILURES,
     NO_NEW_FAILURES,
     PASS,

@@ -3,10 +3,10 @@ import subprocess
 
 import pytest
 
-from mini_agent import repo_inspector
+from mini_agent.repo import repo_inspector
 from mini_agent.config import ALLOWED_COMMANDS
-from mini_agent.repo_inspector import format_repo_context, inspect_repo
-from mini_agent.workspace import Workspace
+from mini_agent.repo.repo_inspector import format_repo_context, inspect_repo
+from mini_agent.repo.workspace import Workspace
 
 ALL_PROGRAMS = ["python", "python3", "pytest"]
 

@@ -7,9 +7,9 @@ so any failure after the edit counts as new.
 
 from dataclasses import asdict
 
-from mini_agent.command_runner import CommandNotAllowed
+from mini_agent.repo.command_runner import CommandNotAllowed
 from mini_agent.models import CommandResult, Comparison, TestOutcome
-from mini_agent.run_log import format_command_body
+from mini_agent.output.run_log import format_command_body
 
 PASS = "pass"
 NO_NEW_FAILURES = "no_new_failures"

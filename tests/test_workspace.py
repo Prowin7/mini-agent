@@ -2,7 +2,7 @@ import subprocess
 
 import pytest
 
-from mini_agent.workspace import Workspace, WorkspaceError, make_branch_name
+from mini_agent.repo.workspace import Workspace, WorkspaceError, make_branch_name
 
 
 def git_output(repo, *args):

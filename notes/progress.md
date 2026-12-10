@@ -180,3 +180,7 @@
 - `command_runner.is_secret_var` drops the redundant provider-key check (`*_API_KEY` suffix already covers it).
 - Tests: removed 4 provider tests in `test_config.py`, switched config/cli tests to `GEMINI_API_KEY`, dropped `provider=` from `Config(...)` in tests. 241 passing.
 - Docs: `.env.example`, README, `requirements.txt`, LIMITATION.md updated.
+
+### Cleanup: grouped mini_agent into folders
+- `agent/` (agent_loop, helper_agent, context, llm_client), `repo/` (workspace, repo_inspector, command_runner, tools, verifier), `knowledge/` (memory, skills + skills/ folder), `output/` (run_log, reporter). `cli`, `config`, `models`, `__main__` stay at the top.
+- Moved with `git mv`; only import lines changed. Skill folder path in README/ARCHITECTURE updated. 241 passing.

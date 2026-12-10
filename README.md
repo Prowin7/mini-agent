@@ -85,7 +85,7 @@ Five features keep what the model sees small and useful. Each one shows up in th
 2. **Summaries.** If the conversation still grows past 50k input tokens, the model writes a short
    summary and the whole history is replaced by one message: the task, that summary, and facts the
    agent tracked itself (plan, edited files, test results). At most 3 per run.
-3. **Skills.** Short how-to notes in `mini_agent/skills/<name>/SKILL.md`. The model sees their names
+3. **Skills.** Short how-to notes in `mini_agent/knowledge/skills/<name>/SKILL.md`. The model sees their names
    and one-line descriptions at the start and opens one with `load_skill` when it fits.
 4. **Repo memory.** While editing, the model can save up to 3 one-line notes about the repo with
    `save_note`. The next run on the same repo shows the newest 10, marked as unchecked. Notes live in

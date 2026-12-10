@@ -6,10 +6,10 @@ Tool failures are returned as ToolResult(ok=False) so the model can react; they 
 import re
 from pathlib import Path
 
-from mini_agent.command_runner import CommandNotAllowed
-from mini_agent.memory import NoteRejected
+from mini_agent.repo.command_runner import CommandNotAllowed
+from mini_agent.knowledge.memory import NoteRejected
 from mini_agent.models import ToolResult, ToolSpec
-from mini_agent.workspace import WorkspaceError
+from mini_agent.repo.workspace import WorkspaceError
 
 PLAN_PHASE_TOOLS = ["list_files", "search", "read_file", "load_skill"]
 MAX_SEARCH_MATCHES = 200

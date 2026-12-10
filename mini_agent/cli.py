@@ -5,10 +5,10 @@ import os
 import sys
 from pathlib import Path
 
-from mini_agent.agent_loop import DONE, run_agent
+from mini_agent.agent.agent_loop import DONE, run_agent
 from mini_agent.config import ConfigError, load_config, load_env_file
-from mini_agent.llm_client import LLMError
-from mini_agent.workspace import WorkspaceError
+from mini_agent.agent.llm_client import LLMError
+from mini_agent.repo.workspace import WorkspaceError
 
 EXIT_OK = 0
 EXIT_CONFIG_ERROR = 1

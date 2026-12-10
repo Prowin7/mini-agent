@@ -1,5 +1,5 @@
 from mini_agent.models import Skill
-from mini_agent.skills import format_skill_list, load_skills
+from mini_agent.knowledge.skills import format_skill_list, load_skills
 
 
 def write_skill(skills_dir, folder, text):

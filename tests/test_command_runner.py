@@ -2,7 +2,7 @@ import sys
 
 import pytest
 
-from mini_agent.command_runner import CommandNotAllowed, CommandRunner
+from mini_agent.repo.command_runner import CommandNotAllowed, CommandRunner
 
 PYTHON = sys.executable
 

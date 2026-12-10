@@ -5,7 +5,7 @@ import shutil
 from pathlib import Path
 
 from mini_agent.models import RepoContext
-from mini_agent.tools import ToolError, read_text, truncate_middle
+from mini_agent.repo.tools import ToolError, read_text, truncate_middle
 
 PYTHON_MARKER_FILES = ["pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "pytest.ini", "tox.ini"]
 JS_EXTENSIONS = [".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"]

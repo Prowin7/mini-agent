@@ -1,6 +1,6 @@
 from mini_agent.models import CommandResult, RunResult
-from mini_agent.reporter import build_report
-from mini_agent.verifier import compare, outcome_from_result
+from mini_agent.output.reporter import build_report
+from mini_agent.repo.verifier import compare, outcome_from_result
 
 FAILING_OUTPUT = """=== short test summary info ===
 FAILED test_calc.py::test_average - assert 6.0 == 4

@@ -3,15 +3,15 @@ import subprocess
 
 import pytest
 
-from mini_agent.command_runner import CommandRunner
+from mini_agent.repo.command_runner import CommandRunner
 from mini_agent.config import Config
-from mini_agent.helper_agent import HELPER_SYSTEM_PROMPT, run_helper
-from mini_agent.llm_client import LLMError
-from mini_agent.memory import RepoMemory
+from mini_agent.agent.helper_agent import HELPER_SYSTEM_PROMPT, run_helper
+from mini_agent.agent.llm_client import LLMError
+from mini_agent.knowledge.memory import RepoMemory
 from mini_agent.models import ChatResponse, ToolCall
-from mini_agent.run_log import RunLog
-from mini_agent.tools import Tools
-from mini_agent.workspace import Workspace
+from mini_agent.output.run_log import RunLog
+from mini_agent.repo.tools import Tools
+from mini_agent.repo.workspace import Workspace
 
 
 class FakeClient:

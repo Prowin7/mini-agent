@@ -5,7 +5,7 @@ pytest.importorskip("google.genai")
 from google.genai import errors, types  # noqa: E402
 
 from mini_agent.config import Config  # noqa: E402
-from mini_agent.llm_client import (  # noqa: E402
+from mini_agent.agent.llm_client import (  # noqa: E402
     GeminiClient,
     LLMError,
     assistant_message,
