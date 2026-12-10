@@ -169,3 +169,8 @@
 - Finding: a 429 for the *daily* quota is retried like a short rate limit (2s, 5s), which cannot help. Not fixed yet.
 - Docs: README "Context features" section (the five features, simply), test count 247, free-tier note; `sample-runs/README.md` demo-script section; ARCHITECTURE notes the clearing log line.
 - Next: rerun when quota resets, save runs 3-4 into `submission/sample-runs/`.
+
+### Cleanup: removed llm_client factory
+- Deleted `LLMClient` base, `CLIENT_CLASSES`, `create_client()`; `agent_loop` builds `GeminiClient(config)` directly. Gemini is the only client, so the factory was dead weight.
+- Removed the 2 factory tests; 245 passing. Agent not run (no API credits).
+- Left as is: `MINI_AGENT_PROVIDER` / `PROVIDER_KEY_VARS` in config, and older notes that describe the factory.

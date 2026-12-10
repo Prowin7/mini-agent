@@ -1,8 +1,7 @@
-"""Talks to the model. create_client() picks the provider's client; all clients share chat().
+"""Talks to Gemini through the google-genai SDK.
 
 agent_loop only sees the neutral types in models.py (Message, ToolSpec, ToolCall, ChatResponse).
-Each client translates them to and from its provider's format.
-Provider SDKs are imported only when that provider is used, so only one needs to be installed.
+GeminiClient translates them to and from Gemini's format.
 """
 
 import importlib
@@ -31,28 +30,15 @@ class LLMError(Exception):
     """The model could not be reached or returned an error. Never contains the API key."""
 
 
-class LLMClient:
-    """Shared interface. Every provider client implements chat()."""
-
-    # Set by agent_loop to log retries, so a wait never looks like a hang. Takes one message string.
-    on_retry = None
-
-    def chat(self, system, messages, tools):
-        """Send the conversation and return one ChatResponse.
-
-        system:   the system prompt (str)
-        messages: list of Message
-        tools:    list of ToolSpec the model may call (may be empty)
-        """
-        raise NotImplementedError
-
-
 def assistant_message(response):
     """Turn a ChatResponse into the Message to append to the conversation."""
     return Message(role="assistant", text=response.text, tool_calls=response.tool_calls, raw=response.raw)
 
 
-class GeminiClient(LLMClient):
+class GeminiClient:
+    # Set by agent_loop to log retries, so a wait never looks like a hang. Takes one message string.
+    on_retry = None
+
     def __init__(self, config, sdk_client=None, sleep=time.sleep):
         """sdk_client and sleep let tests pass fakes; normally the real google-genai client is created."""
         try:
@@ -265,17 +251,3 @@ def read_usage(usage):
     input_tokens = usage.prompt_token_count or 0
     output_tokens = (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0)
     return input_tokens, output_tokens
-
-
-# Add a provider: write its client class, then add one line here.
-CLIENT_CLASSES = {
-    "gemini": GeminiClient,
-}
-
-
-def create_client(config):
-    client_class = CLIENT_CLASSES.get(config.provider)
-    if client_class is None:
-        built = ", ".join(sorted(CLIENT_CLASSES))
-        raise LLMError(f"Provider '{config.provider}' is not built yet. Available: {built}.")
-    return client_class(config)

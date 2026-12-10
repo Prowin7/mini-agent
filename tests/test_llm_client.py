@@ -9,7 +9,6 @@ from mini_agent.llm_client import (  # noqa: E402
     GeminiClient,
     LLMError,
     assistant_message,
-    create_client,
 )
 from mini_agent.models import Message, ToolCall, ToolSpec  # noqa: E402
 
@@ -67,19 +66,6 @@ def gemini_response(parts, finish_reason="STOP", prompt_tokens=10, output_tokens
             thoughts_token_count=thought_tokens,
         ),
     )
-
-
-# --- factory ---
-
-def test_factory_returns_gemini_client():
-    client = create_client(gemini_config())
-    assert isinstance(client, GeminiClient)
-
-
-def test_factory_rejects_providers_not_built_yet():
-    config = Config(provider="openai", model="m", api_key="k")
-    with pytest.raises(LLMError, match="not built yet"):
-        create_client(config)
 
 
 # --- responses ---

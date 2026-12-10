@@ -10,7 +10,7 @@ from pathlib import Path
 from mini_agent.command_runner import CommandNotAllowed, CommandRunner
 from mini_agent.helper_agent import ASK_HELPER_SPEC, run_helper
 from mini_agent.context import SUMMARY_REQUEST, clear_old_tool_results, estimate_tokens
-from mini_agent.llm_client import LLMError, assistant_message, create_client
+from mini_agent.llm_client import GeminiClient, LLMError, assistant_message
 from mini_agent.memory import DEFAULT_MEMORY_DIR, RepoMemory, format_notes, memory_path
 from mini_agent.models import Message, RunResult, ToolResult, ToolSpec
 from mini_agent.reporter import build_report
@@ -99,13 +99,13 @@ def run_agent(
 ):
     """Set up the repo, run the loop, commit on the agent branch, write the report. Returns a RunResult.
 
-    Raises WorkspaceError (dirty tree, branch exists, ...) or LLMError (provider not available)
+    Raises WorkspaceError (dirty tree, branch exists, ...) or LLMError (Gemini SDK not installed)
     before anything in the repo changes.
     """
     workspace = Workspace(repo_path)
     snapshot = workspace.require_clean_tree()
     if client is None:
-        client = create_client(config)  # before the branch, so a missing SDK leaves no branch behind
+        client = GeminiClient(config)  # before the branch, so a missing SDK leaves no branch behind
 
     log = RunLog([config.api_key], logs_dir, console)
     client.on_retry = lambda message: log.info("model", message)
